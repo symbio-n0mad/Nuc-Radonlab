@@ -1,0 +1,82 @@
+import numpy as np
+import pytest
+
+from radonlab.core.errors import EmptyMeasurementError, FormatError, NotAMeasurementError
+from radonlab.core.series import localize
+from radonlab.io.ftlab import parse_ftlab
+from radonlab.io.loader import load
+from radonlab.io.module_dump import parse_module_dump
+
+
+def test_buero_file(data_dir):
+    series = load(data_dir / "messwerte_buero.txt")
+    assert len(series) == 5944
+    assert series.step_s == 3600
+    assert series.metadata["serial"] == "SN0489"
+    assert series.metadata["model"] == "RD200"
+    assert series.values[0] == 97 and series.values[-1] == 133
+    assert series.times[-1] == localize("2025-07-28 12:03")
+    assert series.notes == []
+
+
+def test_empty_export_gives_clear_message(data_dir):
+    with pytest.raises(EmptyMeasurementError, match="29.07.2025 18:15"):
+        load(data_dir / "messwerte_urlaub.txt")
+
+
+@pytest.mark.parametrize(
+    "filename", ["print.await.client.history.txt", "print.json.dumps.await.client.history.txt"]
+)
+def test_module_history_both_notations(data_dir, filename):
+    series = load(data_dir / filename)
+    assert len(series) == 481
+    assert series.anchor is None
+    assert series.values[:2].tolist() == [91.0, 75.0]
+
+
+def test_status_is_rejected(data_dir):
+    with pytest.raises(NotAMeasurementError):
+        load(data_dir / "print.await.client.status.txt")
+
+
+def test_unknown_format(tmp_path):
+    path = tmp_path / "x.txt"
+    path.write_text("hallo welt\n")
+    with pytest.raises(FormatError):
+        load(path)
+
+
+def test_pci_file_is_converted():
+    series = parse_ftlab("Unit: pCi/L\nTime step: 10min\n1) 2\n2) 3\n", "t")
+    assert series.values.tolist() == [74.0, 111.0]
+    assert series.step_s == 600
+
+
+def test_missing_year_is_taken_from_other_date():
+    text = ";Start: 29.7 18:15 Uhr\n;Ende: 4.8.2025 18:44 Uhr\nUnit: Bq/m3\n"
+    text += "".join(f"{i + 1}) 5\n" for i in range(144))
+    series = parse_ftlab(text, "t")
+    assert series.start_time == localize("2025-07-29 18:15")
+    assert series.notes == ["Kein Zeitabstand im Dateikopf, 1 h angenommen."]
+
+
+def test_contradicting_start_and_end_is_reported():
+    text = "Start: 1.1.2025 00:00\nEnde: 9.1.2025 00:00\nUnit: Bq/m3\nTime step: 1hour\n1) 5\n"
+    series = parse_ftlab(text, "t")
+    assert any("passen nicht" in note for note in series.notes)
+
+
+def test_count_mismatch_is_reported():
+    series = parse_ftlab("Unit: Bq/m3\nTime step: 1hour\nData No : 3\n1) 5\n", "t")
+    assert any("gefunden wurden 1" in note for note in series.notes)
+
+
+def test_broken_module_dump():
+    with pytest.raises(FormatError):
+        parse_module_dump("{kaputt", "t")
+
+
+def test_latin1_file(tmp_path):
+    path = tmp_path / "x.txt"
+    path.write_bytes("FTLAB RADON DATA FILE\nOrt: Büro\nUnit: Bq/m3\n1) 5\n".encode("latin-1"))
+    assert np.isclose(load(path).values[0], 5)
