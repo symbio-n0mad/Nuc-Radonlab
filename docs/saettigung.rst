@@ -4,8 +4,9 @@ Sättigung
 Bei sehr hoher Konzentration zeigt das Gerät einen konstanten Höchstwert. Solche Werte sind
 Untergrenzen, die wahre Konzentration ist unbekannt.
 
-radonlab erkennt das an einem rauschfreien Plateau am oberen Ende der Messreihe. Die genauen Regeln
-stehen bei :mod:`radonlab.analysis.saturation`.
+Das RD200 begrenzt bei 3696 Bq/m³ (99,9 pCi/L). Diese Grenze gilt für RD200-Daten automatisch.
+Zusätzlich erkennt radonlab ein rauschfreies Plateau am oberen Ende der Messreihe, auch bei
+anderen Geräten. Die genauen Regeln stehen bei :mod:`radonlab.analysis.saturation`.
 
 Folgen in der Auswertung:
 
@@ -15,5 +16,5 @@ Folgen in der Auswertung:
 * Im Plot erscheint der Abschnitt als graue Fläche.
 * Spätere Fits schließen ihn aus.
 
-Kennt man den Sättigungswert, gibt man ihn an: ``--sat-level 9999``. Die Mindestlänge des
+Einen abweichenden Sättigungswert gibt man an: ``--sat-level 9999``. Die Mindestlänge des
 Plateaus stellt ``--sat-min-run`` ein.

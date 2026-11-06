@@ -6,8 +6,8 @@ entsteht erst, wenn Start oder Ende bekannt sind.
 
 Reihenfolge der Quellen:
 
-#. Angabe auf der Kommandozeile (``--start`` vor ``--end``)
-#. Angabe in der Datei (Start vor Ende)
+#. Angabe auf der Kommandozeile (``--end`` vor ``--start``)
+#. Angabe in der Datei (Ende vor Start)
 #. Keine Angabe: nur die relative Messdauer ist bekannt. Zeitabhängige Kennzahlen entfallen.
 
 Lage des Zeitstempels
@@ -22,6 +22,10 @@ dieser Stunde:
 
 Damit fällt der letzte Wert genau auf das Messende. Mit ``--stamp start`` liegt er am Anfang des
 Intervalls. Ob die Annahme für das Gerät zutrifft, wird am echten RadonEYE noch geprüft.
+
+Das Ende ist der bessere Anker, denn der erste Wert kommt verspätet: Bei den Urlaubsdaten
+liegen zwischen Start und Ende 144,5 h, aber nur 143 Stundenwerte. Wer nur den Start kennt,
+sollte also bis zu rund 1,5 h Versatz einkalkulieren.
 
 Zeitumstellung
 --------------

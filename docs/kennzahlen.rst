@@ -60,7 +60,9 @@ Zählstatistik
 -------------
 
 Die Messunsicherheit eines Einzelwerts schätzt :func:`radonlab.analysis.stats.counting_sigma`.
-Die Empfindlichkeit von 0,5 Impulsen/min je pCi/L ist noch nicht durch das Datenblatt belegt.
+Die Empfindlichkeit von 0,35 Impulsen/min je pCi/L wurde aus dem Rauschen der Messung
+``HWZ-hermetisch-Fass.txt`` bestimmt. Sie entspricht rund einem Impuls in 10 Minuten je
+10 Bq/m³.
 
 Korrelationszeit
 ----------------

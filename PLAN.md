@@ -2,7 +2,7 @@
 
 Arbeitstitel `radonlab`. Der Name `radoneye` ist schon durch das Bluetooth-Modul belegt.
 
-Stand: 2026-11-07. E0 und E1 sind fertig. Als Nächstes folgen die E1-Nacharbeiten, dann E2.
+Stand: 2026-11-07. E0, E1 und die E1-Nacharbeit sind fertig. Als Nächstes folgt E2.
 
 ## 1. Was die Sichtung ergeben hat
 
@@ -84,16 +84,11 @@ immer wahr. Falls du mit `-e` Plots erzeugt hast, prüfe die bitte.
 - $A/L_{eff} \approx 0{,}17$ mm. Das entspricht keinem großen Loch; auch Permeation durch
   Wand oder Dichtung kommt infrage, das Modell trennt das nicht.
 - Rückextrapolation, falls seit Beginn reiner Abfall vorlag: Start bei rund 16 000 Bq/m³.
+- Die Quelle wurde vor der Messung entfernt, sie war nach deiner Erinnerung ohne Thoron.
 - Aus dem Kopf „14 Uhr gestartet, gespeichert am 23.9.2021“ folgt der Start 5.8.2021 14:00,
   sofern am Tag des Messendes gespeichert wurde.
 
-**HWZ2.txt** (etwa 15 L, 43 Stundenwerte)
-
-- Dein Ergebnis bestätigt sich: 28,9 ± 1,1 h gegenüber deinen 29,3 h, beides mit Offset 0.
-- Der Offset ist bei nur 43 h nicht bestimmbar (−87 ± 181 Bq/m³). Mit 100 Bq/m³ Raumluft
-  wären es 22,5 h. Hier muss der Offset von außen kommen, etwa von einem zweiten Gerät.
-- $\lambda_L \approx 0{,}016$–$0{,}023\ \mathrm{h^{-1}}$, Leckfluss rund 0,24 L/h,
-  also rund 36-mal so groß wie beim 5-L-Gefäß. $A/L_{eff} \approx 6$ mm.
+**HWZ2.txt** hat einen Exportschaden und wird nicht verwendet.
 
 **Gerätewissen aus diesen Daten**
 
@@ -298,15 +293,11 @@ Git, `pyproject.toml`, Paketstruktur, venv, pytest, ruff, Sphinx-Gerüst, Testda
 **Fertig, wenn** `radonlab info messwerte_buero.txt` die Kennzahlen zeigt und ein Plot als PDF
 entsteht.
 
-### E1-Nacharbeit: Befunde aus den echten Daten
+### E1-Nacharbeit: erledigt
 
-- Sättigung: Nach einem Plateau alle Werte auf dieser Höhe markieren. Bisher fehlen 2 der 173
-  Werte in `HWZ-hermetisch-Fass.txt`, weil sie einzeln stehen.
-- Bekannte RD200-Grenze 3696 Bq/m³ als Vorgabe, mit Schutzabstand danach für Fits
-- FTLAB-Kopf mit `#` vor den Zeilen lesen. In `HWZ2.txt` wird die Einheit bisher nicht erkannt.
-- Empfindlichkeit von 0,5 auf 0,35 Impulse/min je pCi/L setzen, mit Herkunft in der Doku
-- Zeitanker: Wenn Start und Ende bekannt sind, gilt künftig das Ende. Abweichung anzeigen.
-- Beide HWZ-Dateien und die Urlaubsdaten als Testdaten aufnehmen
+Sättigung erfasst auch flackernde Werte, RD200-Grenze 3696 Bq/m³ gilt automatisch, FTLAB-Köpfe
+mit `#` werden gelesen, Empfindlichkeit 0,35, das Ende ist vorrangiger Zeitanker. Der Schutzabstand
+zur Sättigung gehört zu den Fits und kommt in E6.
 
 ### E2: Zeitliche Muster
 - Faltung mit zwei frei kombinierbaren Einstellungen:
@@ -361,8 +352,22 @@ Kalibrierkurve, Raum-Analysen, Lüftungserkennung, Was-wäre-wenn, Luftwechsel a
 (BfS-Formel 3), Quellstärke aus zwei Werten (Formel 10), Gebäude-Mittel (Formeln 12/13). Das Gasvolumen ist pro
 Experiment frei einstellbar (Standardvorschlag 5 L Gefäß minus Gerätevolumen), die
 Quellenart wird pro Experiment gewählt (siehe Abschnitt 4).
-**Fertig, wenn** die Fits synthetische Daten mit bekannten Parametern wiederfinden und die
-Ergebnisse aus Abschnitt 1 für beide HWZ-Dateien reproduziert werden.
+**Plausibilitätsprüfung (dein Vorschlag):** Das Programm vergleicht die Angaben zum Experiment
+mit dem Kurvenverlauf und meldet „passt“, „passt nicht“ oder „nicht prüfbar“:
+
+- **Thoron:** Fit mit und ohne Pb-212-Term, Vergleich per AIC, dazu die Amplitude mit
+  Unsicherheit. Passt zur Angabe „ohne Thoron“ oder widerspricht ihr.
+- **Zerfallsprodukte:** Fit mit und ohne Einschwingterm in den ersten Stunden nach der Beladung.
+- **Halbwertszeit:** Über 91,8 h bedeutet Nachlieferung oder falscher Offset, darunter Leck
+  oder Thoron-Rest.
+- **Offset:** Passt er zum angegebenen Raumluftwert?
+- **Residuen:** Bleibt nach dem Fit Struktur übrig, fehlt dem Modell etwas.
+- **Prüfbarkeit:** Das Programm rechnet vorher aus, ob der Effekt in den Daten überhaupt sichtbar
+  wäre. Beim Fass ist Thoron zum Beispiel nicht prüfbar: Die Sättigung verdeckt die ersten
+  175 h, das sind über 16 Pb-212-Halbwertszeiten. Ein Thoron-Rest wäre längst abgeklungen.
+
+**Fertig, wenn** die Fits synthetische Daten mit bekannten Parametern wiederfinden, die Prüfung
+eingebaute Thoron-Anteile erkennt und die Fass-Ergebnisse aus Abschnitt 1 reproduziert werden.
 
 ### E7: Live und Geräte
 Geräteschicht mit **Simulator** (damit alles ohne Bluetooth testbar ist), Scan, Status, Historie,
@@ -418,13 +423,13 @@ Meine Ergänzungen:
 Sonstige Risiken: Ausgesparte Achsenbereiche in pyqtgraph sind Eigenbau (E3). Für Windows bin
 ich auf deine Tests angewiesen. Die Raum-Ergebnisse bleiben Schätzwerte, wie das Paper betont.
 
-## 9. Was ich noch von dir brauche
+## 9. Offene Punkte
 
-Offene Fragen an dich:
+Diese Angaben sind nicht bekannt, das Programm muss ohne sie auskommen:
 
-- `sensordata.TXT`: Messabstand, Startzeit und zugehörige Radonmessung
-- `HWZ2.txt`: Startzeit und Raumluftwert, sonst bleibt die Halbwertszeit unsicher
-- Gefäße: Material und Art der Dichtung, Gerätevolumen, ob die Quelle entfernt wurde
-- Quellenart der beiden HWZ-Messungen (ohne Thoron, unbekannt, bekannt)
+- `sensordata.TXT`: Messabstand, Startzeit und zugehörige Radonmessung sind unbekannt. Sie
+  dient in E5 nur als Formatbeispiel; der Abstand wird im Assistenten von Hand gesetzt.
+- Gefäßmaterial, Dichtung und Gerätevolumen sind offen, daher bleibt das Gasvolumen ein
+  Eingabefeld.
 
-Bekannt: Gefäß 5 L und rund 15 L, Volumen pro Experiment einstellbar.
+Bekannt: Gefäß 5 L, Volumen pro Experiment einstellbar.

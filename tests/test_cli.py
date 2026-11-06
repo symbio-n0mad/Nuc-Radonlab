@@ -35,6 +35,12 @@ def test_cli_end_overrides_file(data_dir, capsys):
     assert "01.01.2026 00:00" in capsys.readouterr().out
 
 
+def test_end_wins_over_start_on_command_line(data_dir, capsys):
+    path = str(data_dir / "messwerte_buero.txt")
+    assert main(["info", path, "-b", "2020-01-01 00:00", "-e", "2026-01-01 00:00"]) == 0
+    assert "01.01.2026 00:00" in capsys.readouterr().out
+
+
 def test_crop_by_date(data_dir, capsys):
     path = str(data_dir / "messwerte_buero.txt")
     assert main(["info", path, "--from", "2025-06-01", "--to", "2025-06-30", "--json"]) == 0

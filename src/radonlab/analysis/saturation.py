@@ -11,8 +11,17 @@ ist also ein sicheres Zeichen. Als gesättigt gilt darum eine Folge mit
 * einem Wert größer null,
 * einem Wert von mindestens 95 % des Maximums der Messreihe.
 
-Die letzte Bedingung trennt die Sättigung von einem bloßen Hänger auf niedrigem Niveau. Ist
-der Sättigungswert des Geräts bekannt, gilt stattdessen jeder Wert ab diesem ``level``.
+Die letzte Bedingung trennt die Sättigung von einem bloßen Hänger auf niedrigem Niveau.
+
+Ist ein Plateau gefunden, zählt **jeder** Wert auf dessen Höhe als gesättigt, auch einzelne.
+Das ist nötig, weil der Wert beim Verlassen der Sättigung flackert; in
+``HWZ-hermetisch-Fass.txt`` lauten die letzten Werte 3696, 3591, 3696, 3478, 3696.
+
+Das RD200 begrenzt bei :data:`RD200_LIMIT_BQ_M3` (99,9 pCi/L). Diese Grenze gilt für RD200-Daten
+automatisch, auch ohne Plateau. Ein abweichender Sättigungswert lässt sich als ``level`` angeben.
+
+Werte knapp unter der Grenze werden nicht markiert. Ob sie noch verlässlich sind, ist offen;
+Fits lassen deshalb einen Abstand zur Sättigung (siehe Projektplan, Etappe E6).
 """
 
 from __future__ import annotations
@@ -25,6 +34,8 @@ from radonlab.core.series import Flag, Series
 
 DEFAULT_MIN_RUN = 6
 TOP_FRACTION = 0.95
+#: Anzeigegrenze des RD200, abgelesen aus ``HWZ-hermetisch-Fass.txt``.
+RD200_LIMIT_BQ_M3 = 3696.0
 
 
 @dataclass(frozen=True)
@@ -53,8 +64,9 @@ def detect_saturation(
 
     Args:
         values: Messwerte.
-        min_run: Mindestlänge eines Plateaus. Wird ignoriert, wenn ``level`` gesetzt ist.
-        level: Bekannter Sättigungswert des Geräts in der Einheit von ``values``.
+        min_run: Mindestlänge eines Plateaus.
+        level: Bekannter Sättigungswert des Geräts in der Einheit von ``values``. Werte ab
+            dieser Höhe gelten immer als gesättigt. Ein tieferes Plateau senkt die Schwelle.
 
     Returns:
         Gefundene Abschnitte in zeitlicher Reihenfolge.
@@ -63,20 +75,28 @@ def detect_saturation(
     if values.size == 0 or not np.isfinite(values).any():
         return []
 
-    if level is not None:
-        at_limit = np.nan_to_num(values, nan=-np.inf) >= level
-        return [
-            SaturationRun(start, stop, float(values[start:stop].max()))
-            for start, stop in _equal_runs(at_limit)
-            if at_limit[start]
-        ]
-
     top = TOP_FRACTION * np.nanmax(values)
-    return [
-        SaturationRun(start, stop, float(values[start]))
+    plateaus = [
+        float(values[start])
         for start, stop in _equal_runs(values)
         if stop - start >= min_run and values[start] > 0 and values[start] >= top
     ]
+    limits = plateaus + ([level] if level is not None else [])
+    if not limits:
+        return []
+
+    at_limit = np.nan_to_num(values, nan=-np.inf) >= min(limits)
+    return [
+        SaturationRun(start, stop, float(values[start:stop].max()))
+        for start, stop in _equal_runs(at_limit)
+        if at_limit[start]
+    ]
+
+
+def _is_rd200(series: Series) -> bool:
+    """Prüft, ob eine Radon-Messreihe von einem RD200 stammt."""
+    model = str(series.metadata.get("model", "")).upper()
+    return series.quantity == "radon" and model.startswith("RD200")
 
 
 def mark_saturation(
@@ -84,9 +104,16 @@ def mark_saturation(
 ) -> tuple[Series, list[SaturationRun]]:
     """Setzt :attr:`Flag.SATURATED <radonlab.core.series.Flag.SATURATED>` in einer Kopie.
 
+    Args:
+        series: Messreihe.
+        min_run: Mindestlänge eines Plateaus.
+        level: Sättigungswert. Ohne Angabe gilt bei RD200-Daten :data:`RD200_LIMIT_BQ_M3`.
+
     Returns:
         Die Kopie der Messreihe und die gefundenen Abschnitte. Die Rohwerte bleiben gleich.
     """
+    if level is None and _is_rd200(series):
+        level = RD200_LIMIT_BQ_M3
     runs = detect_saturation(series.values, min_run, level)
     flags = series.flags.copy()
     for run in runs:

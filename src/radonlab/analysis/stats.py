@@ -15,9 +15,9 @@ import pandas as pd
 from radonlab.core.errors import RadonlabError
 from radonlab.core.series import DEFAULT_TZ, Flag, Series
 
-#: Impulse pro Minute je pCi/L. Wert laut Erinnerung an das RD200-Datenblatt; er passt zu den
-#: Status-Ausgaben des Geräts, ist aber noch nicht belegt.
-DEFAULT_SENSITIVITY_CPM_PER_PCI_L = 0.5
+#: Impulse pro Minute je pCi/L. Gemessen am Rauschen von ``HWZ-hermetisch-Fass.txt`` zwischen 25
+#: und 3400 Bq/m³ (Einzelbereiche 0,29 bis 0,42). Das passt zu den Status-Ausgaben des Geräts.
+DEFAULT_SENSITIVITY_CPM_PER_PCI_L = 0.35
 NIGHT_HOURS = (22, 6)
 
 

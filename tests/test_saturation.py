@@ -43,5 +43,29 @@ def test_mark_keeps_raw_values():
     assert marked.values.tolist() == series.values.tolist()
 
 
+def test_flicker_after_plateau_is_included():
+    values = np.array([3696.0] * 10 + [3591.0, 3696.0, 3478.0, 3696.0, 3447.0, 3382.0])
+    runs = detect_saturation(values)
+    assert [(run.start, run.stop) for run in runs] == [(0, 10), (11, 12), (13, 14)]
+
+
+def test_rd200_limit_applies_without_plateau():
+    series = Series("t", [3000.0, 3696.0, 3000.0], 3600.0, metadata={"model": "RD200"})
+    assert len(mark_saturation(series)[1]) == 1
+
+
+def test_limit_is_not_used_for_other_devices():
+    assert mark_saturation(Series("t", [3000.0, 3696.0, 3000.0], 3600.0))[1] == []
+
+
+def test_real_decay_measurement(data_dir):
+    series = load(data_dir / "HWZ-hermetisch-Fass.txt")
+    marked, _ = mark_saturation(series)
+    saturated = marked.flags != Flag.NONE
+    assert saturated.sum() == np.count_nonzero(series.values == 3696)
+    assert saturated.sum() == 173
+    assert not saturated[175:].any()
+
+
 def test_real_office_data_has_no_saturation(data_dir):
     assert detect_saturation(load(data_dir / "messwerte_buero.txt").values) == []

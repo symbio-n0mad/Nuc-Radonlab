@@ -8,7 +8,8 @@ FTLAB-Textdatei
 
 Das ist der Export der RadonEYE-App. Einzelheiten stehen bei :mod:`radonlab.io.ftlab`.
 
-Start und Ende dürfen von Hand in den Kopf geschrieben werden, etwa
+Kopfzeilen dürfen mit ``#`` oder ``;`` beginnen. Start und Ende dürfen von Hand in den Kopf
+geschrieben werden, etwa
 ``Time step: 1hour; Meas-End: 28.7.2025, 12:03 Uhr`` oder als Kommentar ``;Start: 29.7 18:15 Uhr``.
 
 Enthält eine Datei keine Messwerte, meldet radonlab das klar und nennt die gefundenen Zeitangaben.

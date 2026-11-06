@@ -32,7 +32,7 @@ def _build_parser() -> argparse.ArgumentParser:
     time.add_argument(
         "-b", "--start", action="append", metavar="ZEIT",
         help="Messbeginn als 'JJJJ-MM-TT HH:MM' oder 'now'. Einmal für alle Dateien"
-             " oder einmal je Datei. Vorrang vor Angaben in der Datei.",
+             " oder einmal je Datei. Vorrang vor Angaben in der Datei; --end geht vor.",
     )
     time.add_argument(
         "-e", "--end", action="append", metavar="ZEIT",
@@ -57,7 +57,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     display.add_argument(
         "--sat-level", type=float, metavar="WERT",
-        help="Bekannter Sättigungswert des Geräts in Bq/m³",
+        help="Sättigungswert des Geräts in Bq/m³ (RD200: automatisch 3696)",
     )
     display.add_argument(
         "--sat-min-run", type=int, default=DEFAULT_MIN_RUN, metavar="N",
@@ -102,8 +102,8 @@ def _anchor(text: str, kind: str, tz: str) -> TimeAnchor:
 
 
 def _anchors_for(args: argparse.Namespace, count: int) -> list[TimeAnchor | None]:
-    """Ordnet --start oder --end den Dateien zu. Der Start hat Vorrang."""
-    kind, texts = ("start", args.start) if args.start else ("end", args.end)
+    """Ordnet --start oder --end den Dateien zu. Das Ende hat Vorrang."""
+    kind, texts = ("end", args.end) if args.end else ("start", args.start)
     if not texts:
         return [None] * count
     if len(texts) == 1:

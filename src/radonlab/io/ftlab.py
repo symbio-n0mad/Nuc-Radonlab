@@ -12,9 +12,9 @@ Aufbau einer solchen Datei::
     2)   149
 
 Start und Ende sind keine Felder des Geräts, sondern von Hand ergänzt. Sie werden darum
-großzügig erkannt: ``Meas-End:``, ``Ende:`` oder ``Start:``, auch als Kommentar mit ``;``,
-in deutscher Schreibweise (``28.7.2025, 12:03``) oder als ISO-Datum. Eine Angabe ohne Jahr
-(``29.7 18:15``) übernimmt das Jahr der anderen Angabe.
+großzügig erkannt: ``Meas-End:``, ``Ende:`` oder ``Start:``, in deutscher Schreibweise
+(``28.7.2025, 12:03``) oder als ISO-Datum. Eine Angabe ohne Jahr (``29.7 18:15``) übernimmt
+das Jahr der anderen Angabe. Alle Kopfzeilen dürfen mit ``#`` oder ``;`` beginnen.
 """
 
 from __future__ import annotations
@@ -31,11 +31,12 @@ from radonlab.core.units import BQ_M3, PCI_L, convert, normalize_unit
 DEFAULT_STEP_S = 3600.0
 
 _DATA_LINE = re.compile(r"^\s*(\d+)\s*\)\s*(-?\d+(?:[.,]\d+)?)\s*$", re.MULTILINE)
-_UNIT = re.compile(r"^\s*unit\s*:\s*(\S+)", re.IGNORECASE | re.MULTILINE)
+_MARK = r"^[\s#;]*"  # Kopfzeilen dürfen mit # oder ; auskommentiert sein.
+_UNIT = re.compile(_MARK + r"unit\s*:\s*(\S+)", re.IGNORECASE | re.MULTILINE)
 _STEP = re.compile(r"time\s*step\s*:\s*(\d+)\s*(hours?|h|minutes?|min|m|seconds?|sec|s)\b", re.I)
-_COUNT = re.compile(r"^\s*data\s*no\s*:\s*(\d+)", re.IGNORECASE | re.MULTILINE)
-_MODEL = re.compile(r"^\s*model\s*name\s*:\s*(\S+)", re.IGNORECASE | re.MULTILINE)
-_SERIAL = re.compile(r"^\s*s/n\s*:\s*(\S+)", re.IGNORECASE | re.MULTILINE)
+_COUNT = re.compile(_MARK + r"data\s*no\s*:\s*(\d+)", re.IGNORECASE | re.MULTILINE)
+_MODEL = re.compile(_MARK + r"model\s*name\s*:\s*(\S+)", re.I | re.M)
+_SERIAL = re.compile(_MARK + r"s/n\s*:\s*(\S+)", re.IGNORECASE | re.MULTILINE)
 
 _DATE = (
     r"(?:(?P<iso>\d{4}-\d{2}-\d{2})[ T]+"
@@ -81,7 +82,9 @@ def parse_ftlab(text: str, name: str, tz: str = DEFAULT_TZ) -> Series:
 
     Returns:
         Messreihe in Bq/m³. Enthält die Datei Start oder Ende, ist der Zeitanker gesetzt.
-        Stehen beide drin, gilt der Start, und ein Widerspruch landet in ``notes``.
+        Stehen beide drin, gilt das Ende, und eine Abweichung landet in ``notes``. Das Ende ist
+        verlässlicher, weil der erste Wert später kommt: Bei den Urlaubsdaten liegen zwischen
+        Start und Ende 144,5 h, aber nur 143 Stundenwerte.
 
     Raises:
         EmptyMeasurementError: Die Datei enthält keine Messwerte.
@@ -126,16 +129,16 @@ def parse_ftlab(text: str, name: str, tz: str = DEFAULT_TZ) -> Series:
         )
 
     anchor = None
-    if start is not None:
-        anchor = TimeAnchor("start", localize(start, tz))
-    elif end is not None:
+    if end is not None:
         anchor = TimeAnchor("end", localize(end, tz))
+    elif start is not None:
+        anchor = TimeAnchor("start", localize(start, tz))
     if start is not None and end is not None:
         span_s = (localize(end, tz) - localize(start, tz)).total_seconds()
-        if abs(span_s - values.size * step_s) > 2 * step_s:
+        if abs(span_s - values.size * step_s) > step_s:
             notes.append(
                 f"Start und Ende passen nicht zur Anzahl der Werte: {span_s / 3600:.1f} h"
-                f" gegenüber {values.size * step_s / 3600:.1f} h. Verwendet wird der Start."
+                f" gegenüber {values.size * step_s / 3600:.1f} h. Verwendet wird das Ende."
             )
 
     metadata = {"format": "ftlab", "source_unit": unit}
