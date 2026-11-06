@@ -2,7 +2,7 @@
 
 Arbeitstitel `radonlab`. Der Name `radoneye` ist schon durch das Bluetooth-Modul belegt.
 
-Stand: 2026-11-07. E0 und E1 sind fertig, als Nächstes folgt E2.
+Stand: 2026-11-07. E0 und E1 sind fertig. Als Nächstes folgen die E1-Nacharbeiten, dann E2.
 
 ## 1. Was die Sichtung ergeben hat
 
@@ -69,6 +69,54 @@ vielleicht schon erzeugte Plots: Bei Angabe eines Endes rechnet `calculate_date(
 len(results))` mit der Anzahl der Dateien statt der Messwerte. Die Zeitachse ist dann
 fast um die ganze Messdauer verschoben. Außerdem ist `elif "png" or "pdf" in args.format`
 immer wahr. Falls du mit `-e` Plots erzeugt hast, prüfe die bitte.
+
+### Neue Daten und Messergebnisse
+
+**HWZ-hermetisch-Fass.txt** (5-L-Gefäß, 1170 Stundenwerte)
+
+- Das Gerät begrenzt bei **3696 Bq/m³** (99,9 pCi/L). Der Wert flackert am Ende des Plateaus:
+  3696, 3591, 3696, 3478, 3696, dann frei.
+- Fit mit freiem Offset: **scheinbare Halbwertszeit 78–80 h** statt 91,8 h, Offset 29–34 Bq/m³.
+  Die Fitfehler von ±0,2 h sind zu optimistisch; die Fensterwahl verschiebt um rund ±2 h.
+- Daraus folgt $\lambda_L \approx 0{,}0013\ \mathrm{h^{-1}}$, also $T_{leck} \approx 520$ h. Etwa 15 %
+  des Verlusts gehen über das Leck. Das „hermetische“ Gefäß ist also messbar undicht.
+- Mit Offset 0 kämen 87–270 h heraus, je nach Fitstart. Der Offset muss also in den Fit.
+- $A/L_{eff} \approx 0{,}17$ mm. Das entspricht keinem großen Loch; auch Permeation durch
+  Wand oder Dichtung kommt infrage, das Modell trennt das nicht.
+- Rückextrapolation, falls seit Beginn reiner Abfall vorlag: Start bei rund 16 000 Bq/m³.
+- Aus dem Kopf „14 Uhr gestartet, gespeichert am 23.9.2021“ folgt der Start 5.8.2021 14:00,
+  sofern am Tag des Messendes gespeichert wurde.
+
+**HWZ2.txt** (etwa 15 L, 43 Stundenwerte)
+
+- Dein Ergebnis bestätigt sich: 28,9 ± 1,1 h gegenüber deinen 29,3 h, beides mit Offset 0.
+- Der Offset ist bei nur 43 h nicht bestimmbar (−87 ± 181 Bq/m³). Mit 100 Bq/m³ Raumluft
+  wären es 22,5 h. Hier muss der Offset von außen kommen, etwa von einem zweiten Gerät.
+- $\lambda_L \approx 0{,}016$–$0{,}023\ \mathrm{h^{-1}}$, Leckfluss rund 0,24 L/h,
+  also rund 36-mal so groß wie beim 5-L-Gefäß. $A/L_{eff} \approx 6$ mm.
+
+**Gerätewissen aus diesen Daten**
+
+- Rauschen über 25–3400 Bq/m³: Es wächst mit $\sqrt{C}$, die wirksame Empfindlichkeit liegt bei
+  rund **0,35 Impulsen/min je pCi/L** (0,29–0,42), nicht bei 0,5. Das ergibt etwa 1 Impuls in
+  10 min je 10 Bq/m³ und passt zu den Status-Dumps (9 Impulse bei 84, 7 bei 71 Bq/m³).
+- Die Residuen aufeinanderfolgender Stunden sind unkorreliert (0,01). Die Stundenwerte sind also
+  unabhängige Messungen und keine gleitenden Mittel. Das vereinfacht die Fit-Statistik.
+
+**example-urlaub-gl.txt** sind die fehlenden Urlaubsdaten (143 Werte). Sie klären zwei Punkte
+der Prüfliste:
+
+- Modul-Historie und Export stimmen bis auf Rundung überein (höchstens 1 Bq/m³ Differenz).
+  Der Faktor 2,7 ist also in Ordnung.
+- Zwischen Start und Ende liegen 144,5 h, aber nur 143 Werte. Der erste Wert kommt also
+  rund 1,5 h nach dem Start. Das Ende ist darum der verlässlichere Zeitanker.
+
+**example_dualbuero.txt** enthält dieselben Werte wie `messwerte_buero.txt`, nur ohne Meas-End.
+
+**sensordata.TXT**: 23 302 Zeilen mit Temperatur, Druck (Pa), Feuchte und VOC (Ohm), **ohne
+Zeitstempel und ohne Angabe des Abstands**. Bei 1 s wären das 6,5 h, bei 1 min 16 Tage. Der
+VOC-Wert läuft in den ersten Zeilen von 8 kΩ hoch (Aufwärmphase). Die Feuchte klebt in 1724
+Zeilen (7,4 %) bei 100 %. Sie braucht also wie Radon eine Sättigungsmarke.
 
 ## 2. Festgelegte Entscheidungen
 
@@ -191,6 +239,36 @@ Wie stark das RD200 auf Thoron und seine Folgeprodukte anspricht, ist noch offen
 Anteil ist deshalb als *gemessener Anteil am Gerätesignal* definiert. Die Pb-212-Halbwertszeit
 wird beim Umsetzen noch belegt.
 
+### Aus dem BfS-Bericht
+
+Der Bericht „Untersuchung des Einflusses baulicher Energiesparmaßnahmen auf die
+Radonkonzentration in Innenräumen“ nutzt dasselbe Ein-Raum-Modell. Seine Formeln 1, 5 und 6
+stimmen mit Abschnitt 4 überein. Dort ist $Q$ auf das Volumen bezogen ($Q = E/V$), $k$ ist unser
+$\lambda_v$. Formel 10 habe ich nachgerechnet, sie stimmt ebenfalls. Neu und nützlich:
+
+| Formel im Bericht | Inhalt | Nutzen für uns |
+|---|---|---|
+| 3 | $k(n) = \dfrac{\Delta c/\Delta t - Q + \lambda c_n}{c_a - c_n}$ | Luftwechsel **als Zeitreihe** bei bekanntem $Q$. Raum: Lüftungsverhalten. Gefäß: zeigt, ob das Leck konstant ist |
+| 10 | $Q$ aus zwei Konzentrationen, $k$, $t$ | Quellstärke ohne Fit, auch für kurze Abschnitte |
+| 12, 13 | Volumengewichtete Mittel über Räume | Mehrere RadonEYEs ergeben ein Gebäude-Mittel |
+| 7, 8 | $k = \dot V/V$, $Q = k\,c$ | Quellstärke bei bekanntem Volumenstrom, auch für ein Gefäß mit Pumpe |
+| 4 | $k = e \cdot n_{50}$ | Jahresmittel des Luftwechsels, falls ein Blower-Door-Wert vorliegt |
+| 9 | Fehlerfortpflanzung aus Volumenstrom und Konzentration | Muster für die Unsicherheit; Gerätefehler 7 % gilt für deren Monitor, nicht fürs RD200 |
+
+Methodik aus dem Bericht, die wir übernehmen:
+
+- **Filtern vor Differenzen:** Formel 3 ist sehr rauschempfindlich und braucht einen Tiefpass
+  (Bericht: Fensterfunktion im Frequenzraum). Die Filterbreite wird angezeigt und ist einstellbar.
+- **Zerlegung in Trend, Tagesgang und Rest**, wie im Bericht mit R.
+- **Korrelation:** Rohdaten und Tagesmittel vergleichen, nicht die Tagesgänge. Zwei Größen mit
+  Tagesgang korrelieren sonst immer. Zeitversatz zeigen, der Bericht fand bis zu 1 Tag.
+- **Temperaturdifferenz innen/außen** als eigene Größe (Kamineffekt), passt zu den DWD-Daten.
+- **Phasenversatz zwischen Räumen** als Hinweis auf den Ausbreitungsweg, ab rund 1 h erkennbar.
+- **CO₂-Abfall** als zweite Luftwechsel-Methode, sobald ein CO₂-Sensor dazukommt.
+
+Der Unterdruck-Teil (Extrapolation auf 2,5 Pa) lohnt erst mit Blower-Door-Daten und wird
+nicht eingeplant.
+
 ### Raum
 
 - Anstieg nach dem Schließen: Luftwechsel $\lambda_v$ im Ruhezustand und Quellterm $E/V$.
@@ -220,6 +298,16 @@ Git, `pyproject.toml`, Paketstruktur, venv, pytest, ruff, Sphinx-Gerüst, Testda
 **Fertig, wenn** `radonlab info messwerte_buero.txt` die Kennzahlen zeigt und ein Plot als PDF
 entsteht.
 
+### E1-Nacharbeit: Befunde aus den echten Daten
+
+- Sättigung: Nach einem Plateau alle Werte auf dieser Höhe markieren. Bisher fehlen 2 der 173
+  Werte in `HWZ-hermetisch-Fass.txt`, weil sie einzeln stehen.
+- Bekannte RD200-Grenze 3696 Bq/m³ als Vorgabe, mit Schutzabstand danach für Fits
+- FTLAB-Kopf mit `#` vor den Zeilen lesen. In `HWZ2.txt` wird die Einheit bisher nicht erkannt.
+- Empfindlichkeit von 0,5 auf 0,35 Impulse/min je pCi/L setzen, mit Herkunft in der Doku
+- Zeitanker: Wenn Start und Ende bekannt sind, gilt künftig das Ende. Abweichung anzeigen.
+- Beide HWZ-Dateien und die Urlaubsdaten als Testdaten aufnehmen
+
 ### E2: Zeitliche Muster
 - Faltung mit zwei frei kombinierbaren Einstellungen:
   - **Position im Zyklus (x-Achse):** Stunde im Tag, Tag in der Woche, Tag im Monat,
@@ -235,6 +323,7 @@ entsteht.
 - Wochen-, Monats- und Jahresmittel, Kalender-Heatmap
 - Periodogramm (Lomb-Scargle, kommt mit Lücken klar)
 - Statistische Prüfung, ob Unterschiede echt sind
+- Zerlegung in Trend, Tagesgang und Rest
 
 **Fertig, wenn** das CLI den Wochenverlauf aus Abschnitt 1 reproduziert.
 
@@ -260,16 +349,20 @@ Urlaub): Einträge erscheinen im Plot und stehen in der Faltung als Gruppierung 
 - Korrelation mit Verzögerung (Lag), Streudiagramm, Korrelationsmatrix
 - Neue Größen ohne Codeänderung
 - **Wetterdaten:** Außendruck, Temperatur usw. automatisch vom DWD als normale Serien laden
+- Dateien ohne Zeitspalte: Abstand und Anker im Assistenten angeben (wie `sensordata.TXT`)
+- Sättigungsmarken auch für andere Sensoren, Aufwärmphase ausschließen
+- Korrelation nach den Regeln aus dem BfS-Bericht (Abschnitt 4)
 
 Dafür brauche ich deinen **Beispieldatensatz aus dem Archiv**, du lieferst ihn nach.
 
 ### E6: Physik
 Box-Modell, Fit mit interaktivem Fenster, Stabilitätskurve, Modellvergleich, Leckanalyse,
-Kalibrierkurve, Raum-Analysen, Lüftungserkennung, Was-wäre-wenn. Das Gasvolumen ist pro
+Kalibrierkurve, Raum-Analysen, Lüftungserkennung, Was-wäre-wenn, Luftwechsel als Zeitreihe
+(BfS-Formel 3), Quellstärke aus zwei Werten (Formel 10), Gebäude-Mittel (Formeln 12/13). Das Gasvolumen ist pro
 Experiment frei einstellbar (Standardvorschlag 5 L Gefäß minus Gerätevolumen), die
 Quellenart wird pro Experiment gewählt (siehe Abschnitt 4).
 **Fertig, wenn** die Fits synthetische Daten mit bekannten Parametern wiederfinden und die
-Halbwertszeit aus einem echten Datensatz nachvollziehbar stimmt.
+Ergebnisse aus Abschnitt 1 für beide HWZ-Dateien reproduziert werden.
 
 ### E7: Live und Geräte
 Geräteschicht mit **Simulator** (damit alles ohne Bluetooth testbar ist), Scan, Status, Historie,
@@ -314,8 +407,8 @@ Meine Ergänzungen:
 ## 8. Risiken und Prüfliste am echten Gerät
 
 1. Zeitanker: Gehört der letzte Wert zum Auslesezeitpunkt, und passt die Laufzeit zur Anzahl?
-2. Skalierung: Stimmt die Modul-Historie mit einem offiziellen Export desselben Zeitraums überein?
-3. Sättigungswert: Bei welchem Wert genau, und wie sieht das Gerät davor aus?
+2. ~~Skalierung~~: erledigt, Modul und Export stimmen überein
+3. ~~Sättigungswert~~: erledigt, 3696 Bq/m³
 4. Dauer des Historien-Downloads bei Tausenden Werten
 5. Mehrere Geräte nacheinander. Ist die Handy-App verbunden, kommt das Programm vermutlich nicht
    ans Gerät.
@@ -327,11 +420,11 @@ ich auf deine Tests angewiesen. Die Raum-Ergebnisse bleiben Schätzwerte, wie da
 
 ## 9. Was ich noch von dir brauche
 
-Du lieferst nach:
+Offene Fragen an dich:
 
-- Rohdaten zu `messwerte_urlaub.txt`, falls noch vorhanden
-- Beispieldatensatz der anderen Sensoren
-- Am wertvollsten: eine Halbwertszeit-Messung mit Sättigung, sonst muss E6 erst mit
-  synthetischen Daten arbeiten
+- `sensordata.TXT`: Messabstand, Startzeit und zugehörige Radonmessung
+- `HWZ2.txt`: Startzeit und Raumluftwert, sonst bleibt die Halbwertszeit unsicher
+- Gefäße: Material und Art der Dichtung, Gerätevolumen, ob die Quelle entfernt wurde
+- Quellenart der beiden HWZ-Messungen (ohne Thoron, unbekannt, bekannt)
 
-Bekannt: Gefäß 5 L, Volumen pro Experiment einstellbar.
+Bekannt: Gefäß 5 L und rund 15 L, Volumen pro Experiment einstellbar.
