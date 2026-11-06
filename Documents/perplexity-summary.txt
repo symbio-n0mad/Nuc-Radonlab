@@ -1,0 +1,192 @@
+\documentclass[11pt]{article}
+\usepackage[ngerman]{babel}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{geometry}
+\geometry{margin=2.2cm}
+
+\title{Zeitliche Radonmessungen auswerten}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section{Grundidee}
+
+Radon in einem Raum ist ein Tracer: Seine Konzentration entsteht aus
+Radonzustrom, Lüftung und radioaktivem Zerfall. Eine zeitlich aufgelöste
+Messreihe erlaubt daher, nicht nur Mittelwerte, sondern auch Lüftungsverhalten,
+Quellstärke und Eintrittspfade zu untersuchen.
+
+Für einen gut durchmischten Raum gilt die Massenbilanz
+\begin{equation}
+\frac{\mathrm{d}C_i}{\mathrm{d}t}
+=
+\frac{S}{V}
++
+ACH\,C_o
+-
+\left(ACH+\lambda_{\mathrm{Rn}}\right)C_i .
+\end{equation}
+
+Dabei sind:
+\begin{itemize}
+  \item $C_i$ die Radonkonzentration im Raum in $\mathrm{Bq/m^3}$,
+  \item $C_o$ die Radonkonzentration der Außenluft,
+  \item $S$ der Radonzustrom in den Raum in $\mathrm{Bq/h}$,
+  \item $V$ das Raumvolumen in $\mathrm{m^3}$,
+  \item $ACH$ die Luftwechselrate in $\mathrm{1/h}$,
+  \item $\lambda_{\mathrm{Rn}}$ die Zerfallskonstante von Radon-222.
+\end{itemize}
+
+Die Gleichung bedeutet: Änderung der Konzentration
+$=$ Radonzufuhr $-$ Verdünnung durch Lüftung $-$ radioaktiver Zerfall.
+
+\section{Gleichgewicht und Quellstärke}
+
+Im Gleichgewicht gilt $\mathrm{d}C_i/\mathrm{d}t=0$. Daraus folgt
+\begin{equation}
+C_i^\infty
+=
+\frac{\frac{S}{V}+ACH\,C_o}
+     {ACH+\lambda_{\mathrm{Rn}}}.
+\end{equation}
+
+Wird der Außenluftbeitrag vernachlässigt, ergibt sich näherungsweise
+\begin{equation}
+C_i^\infty
+\approx
+\frac{S/V}{ACH+\lambda_{\mathrm{Rn}}}.
+\end{equation}
+
+Ein hoher Radonwert kann daher zwei Ursachen haben:
+\begin{itemize}
+  \item hoher Radonzustrom $S$, etwa aus dem Baugrund oder Baustoffen,
+  \item geringe Lüftung, also kleines $ACH$.
+\end{itemize}
+
+Erst die zeitliche Dynamik trennt beide Effekte.
+
+\section{Abklingen nach dem Lüften}
+
+Nach einer Stoßlüftung näherungsweise konstanter Bedingungen gilt
+\begin{equation}
+C_i(t)
+=
+C_i^\infty
++
+\left(C_i(0)-C_i^\infty\right)
+e^{-(ACH+\lambda_{\mathrm{Rn}})t}.
+\end{equation}
+
+Die effektive Abklingrate ist
+\begin{equation}
+\lambda_{\mathrm{eff}}
+=
+ACH+\lambda_{\mathrm{Rn}},
+\end{equation}
+und die Zeitkonstante des Raums beträgt
+\begin{equation}
+\tau
+=
+\frac{1}{\lambda_{\mathrm{eff}}}
+=
+\frac{1}{ACH+\lambda_{\mathrm{Rn}}}.
+\end{equation}
+
+Aus dem Abfall nach dem Lüften kann man $\lambda_{\mathrm{eff}}$ bestimmen.
+Da der Radonzerfall mit
+\begin{equation}
+\lambda_{\mathrm{Rn}}\approx0{,}0076\ \mathrm{h^{-1}}
+\end{equation}
+meist klein ist, dominiert in normal gelüfteten Räumen fast immer der
+Luftaustausch.
+
+\section{Was die Messreihe zeigen kann}
+
+\begin{itemize}
+  \item \textbf{Nächtlicher Anstieg:} weniger Lüftung, Radon reichert sich an.
+  \item \textbf{Rascher Abfall nach Fensteröffnen:} Stoßlüftung erhöht kurzfristig
+        den Luftwechsel.
+  \item \textbf{Wiederanstieg nach dem Schließen:} die Radonquelle liefert weiter,
+        während die Verdünnung sinkt.
+  \item \textbf{Tages- und Wochentagsmuster:} Nutzungs-, Heiz- und Lüftungsverhalten.
+  \item \textbf{Jahreszeitliche Muster:} im Winter meist weniger Lüftung und
+        stärkere Druckdifferenzen zum Baugrund.
+  \item \textbf{Räumliche Unterschiede:} hohe Kellerwerte deuten auf Eintritt über
+        Bodenplatte oder Baugrund hin.
+  \item \textbf{Wirkung von Maßnahmen:} nach Abdichtung, Lüftungsanlage oder
+        Radonbrunnen sollten Mittelwert und Schwankungsamplitude sinken.
+\end{itemize}
+
+\section{Indirekt beteiligte Größen}
+
+Die Radonkurve allein liefert Hinweise, aber keine eindeutige Ursache.
+Sinnvolle Begleitdaten sind:
+\begin{itemize}
+  \item Innen- und Außentemperatur sowie Temperaturdifferenz,
+  \item Luftdruck und Druckdifferenz innen/außen,
+  \item Windgeschwindigkeit und Windrichtung,
+  \item Luft- und Bodenfeuchte,
+  \item Fenster- und Türzustand,
+  \item CO$_2$ als Näherungsgröße für Belegung und Lüftung,
+  \item Heiz- und Lüftungsanlagenbetrieb,
+  \item Raumvolumen, Etage und Lage über Kellerräumen.
+\end{itemize}
+
+\section{Hermetisch abgeschlossenes Gefäß}
+
+Ohne Radonquelle, ohne Leck und ohne Luftaustausch gilt
+\begin{equation}
+C(t)=C_0e^{-\lambda_{\mathrm{Rn}}t}.
+\end{equation}
+
+Daraus folgt die Halbwertszeit
+\begin{equation}
+T_{1/2}
+=
+\frac{\ln 2}{\lambda_{\mathrm{Rn}}}.
+\end{equation}
+
+Für Radon-222 beträgt sie ungefähr
+\begin{equation}
+T_{1/2}\approx3{,}8\ \mathrm{Tage}.
+\end{equation}
+
+In einem realen Gefäß ist die Messung jedoch nicht ganz so einfach:
+\begin{itemize}
+  \item Die kurzlebigen Radonfolgeprodukte müssen sich erst einstellen.
+  \item Das Messgerät misst Radon indirekt über dessen Strahlung und die
+        Strahlung der Folgeprodukte.
+  \item Statistisches Zählrauschen kann bei niedrigen Aktivitäten sichtbar sein.
+  \item Ein Leck führt zu einem schnelleren Abfall als der reine radioaktive
+        Zerfall.
+  \item Der Untergrund des Messgeräts muss berücksichtigt werden.
+\end{itemize}
+
+\section{Praktische Experimente}
+
+\begin{enumerate}
+  \item \textbf{Lüftungstest:} Fenster öffnen, Abfall messen, Fenster schließen
+        und Wiederanstieg auswerten.
+  \item \textbf{Tagesvergleich:} gleiche Wochentage über mehrere Wochen mitteln.
+  \item \textbf{Räumlicher Vergleich:} Keller, Erdgeschoss und Obergeschoss
+        gleichzeitig messen.
+  \item \textbf{Wetterkorrelation:} Radonwerte mit Temperatur, Druck, Wind und
+        Niederschlag vergleichen.
+  \item \textbf{Maßnahmenvergleich:} vor und nach einer Abdichtung oder
+        Lüftungsmaßnahme messen.
+\end{enumerate}
+
+\section{Wichtige Einschränkung}
+
+Ein hoher Radonwert beweist nicht automatisch eine starke Radonquelle:
+Er kann auch durch geringe Lüftung, Unterdruck oder Wettereffekte entstehen.
+Ein niedriger Wert bedeutet umgekehrt nicht zwingend, dass keine Quelle
+vorhanden ist, wenn gleichzeitig kräftig gelüftet wird.
+
+Die belastbarste Aussage entsteht daher aus der Kombination von
+Radon-Zeitreihe, Lüftungsdaten, Wetterdaten und kontrollierten Experimenten.
+
+\end{document}

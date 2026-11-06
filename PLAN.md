@@ -1,0 +1,337 @@
+# radonlab: Projektplan
+
+Arbeitstitel `radonlab`. Der Name `radoneye` ist schon durch das Bluetooth-Modul belegt.
+
+Stand: 2026-11-07. E0 und E1 sind fertig, als Nächstes folgt E2.
+
+## 1. Was die Sichtung ergeben hat
+
+### Deine Daten
+
+- `messwerte_buero.txt`: 5944 Stundenwerte in Bq/m³, Gerät RD200, S/N 0489.
+  Mit dem Meas-End aus dem Header läuft die Messung vom 22.11.2024 bis 28.7.2025.
+- Sie läuft über die Zeitumstellung vom 30.3.2025 hinweg. Darum rechnet das Programm
+  intern in UTC. Tagesprofile werden in Ortszeit gebildet, sonst wären die Monate vor
+  und nach der Umstellung um eine Stunde versetzt.
+- Der Wochenverlauf ist bereits klar sichtbar: Mo 152, Di 137, Mi 136, Do 143, Fr 145,
+  Sa 160, So 169 Bq/m³. Das Büro reichert also am Wochenende an.
+- Der mittlere Tagesverlauf ist fast flach (143–154 Bq/m³). Die Monate schwanken stark:
+  April 184, Juni 76 Bq/m³.
+- Das Rauschen der Stundenwerte liegt bei etwa 14 Bq/m³ um 100 und 19 Bq/m³ um 200.
+  Reine Zählstatistik erklärt etwa 11 bzw. 16 Bq/m³, bei rund 0,5 Impulsen/min pro pCi/L.
+  Diese Empfindlichkeit stammt aus meiner Erinnerung an das Datenblatt, passt aber zu
+  deinen Status-Dumps (9/7 Impulse bei 71–84 Bq/m³). Sie muss noch belegt werden.
+- Mehr als 3 gleiche Werte in Folge kommen nicht vor. Eine Sättigung lässt sich also
+  gut erkennen: ein langes, rauschfreies Plateau am oberen Ende. Eine Sättigung enthält
+  diese Datei selbst nicht.
+- Der Sprung von 123 auf 434 Bq/m³ in einer Stunde (30.4.2025) zeigt: Die „steilste
+  Steigung“ braucht ein einstellbares Glättungsfenster, sonst gewinnt immer ein Ausreißer.
+- `messwerte_urlaub.txt` enthält keine Messwerte (der Export ging schief). Der Parser
+  gibt dafür eine klare Meldung aus, statt eine leere Kurve zu laden.
+
+### Das Modul `radoneye` (Version 3.0.0)
+
+- Es kann: `discover`, `status`, `history`, `beep`, `set_alarm`, `set_unit`.
+  **Mehr Einstellungen gibt es nicht.** Daten löschen, Messung starten/stoppen und die
+  Geräteuhr stellen sind nicht möglich.
+- Die Historie enthält **keine Zeitstempel**. Die Zeitachse entsteht also immer erst im
+  Programm.
+- `history_read_timeout` steht auf 60 s. Das setzen wir für lange Messungen höher.
+- `status()` liefert alle 10 Minuten neue Werte und die Rohimpulse. Damit ist eine
+  Live-Aufzeichnung feiner als die Stundenwerte der Historie.
+- Für RD200 skaliert das Modul die Historie mit einem „experimentell gefundenen“ Faktor
+  2,7. Das muss am echten Gerät gegen einen offiziellen Export geprüft werden.
+- In deinen Dumps passen Status (Laufzeit 12 h 50 min, Peak 118) und Historie (481 Werte,
+  Maximum 241) nicht zusammen. Vermutlich stammen sie aus verschiedenen Sitzungen. Solange
+  das ungeklärt ist, gilt „Start = jetzt − Laufzeit“ nur als Vorschlag, nicht als Automatik.
+
+### Das Paper
+
+Es ist eine Übersichtsarbeit über Raummodelle. Verwendbar sind die Massenbilanz, die
+Begriffe Quelle/Entry Rate und ein paar Warnungen. **Eine Formel für die Gefäßdichtigkeit
+steht nicht darin.** Die leite ich aus der Massenbilanz und dem Fickschen Gesetz her und
+dokumentiere das als eigene Herleitung.
+
+- Die stationäre Formel im Paper (Bildunterschrift Fig. 13) lautet
+  C = (E + λ*·V·C_o)/(λ_Rn + λ*). Das stimmt von den Einheiten nicht, wenn E in Bq/h
+  angegeben ist: Im Nenner fehlt V. Die Fassung mit S/V in deiner Perplexity-Zusammenfassung
+  ist richtig, und die verwenden wir.
+- Halbwertszeit laut Paper: 3,8235 d, also λ_Rn = 0,00755 h⁻¹.
+- Warnung des Papers: E ist im Raum nicht konstant, ein Stillstand wird selten erreicht.
+  Schwankungen allein der Lüftung zuzuschreiben, ist eine häufige Vereinfachung. Das
+  Programm zeigt Raum-Ergebnisse deshalb als Schätzwerte mit genannten Annahmen.
+- Das Potenzgesetz E = αΔP^β lohnt sich erst mit gemessenem Differenzdruck, also später.
+
+### Dein Skript `plotRDE.py`
+
+Es wird nicht weiterentwickelt, bleibt aber als Referenz liegen. Ein Fehler betrifft
+vielleicht schon erzeugte Plots: Bei Angabe eines Endes rechnet `calculate_date(...,
+len(results))` mit der Anzahl der Dateien statt der Messwerte. Die Zeitachse ist dann
+fast um die ganze Messdauer verschoben. Außerdem ist `elif "png" or "pdf" in args.format`
+immer wahr. Falls du mit `-e` Plots erzeugt hast, prüfe die bitte.
+
+## 2. Festgelegte Entscheidungen
+
+| Thema | Entscheidung |
+|---|---|
+| Betriebssystem | Linux und Windows. Windows-Tests machst du, hier gibt es kein Windows. |
+| Sprache | Oberfläche DE/EN umschaltbar (Qt-Übersetzungen), Doku deutsch, Code und Bezeichner englisch |
+| Gefäß-Experiment | Beide Fälle: Quelle entfernt und Quelle bleibt drin |
+| Oberfläche | PySide6 mit pyqtgraph: flüssig auch bei Millionen Sekundenwerten, gut mit Maus bedienbar |
+| Export/CLI | matplotlib, liefert druckfähige PDF/SVG/PNG ohne laufende Oberfläche |
+| Rechnen | numpy, pandas, scipy |
+| Sitzungsdatei | `.rdeproj`: ZIP mit lesbarem JSON und Parquet-Daten |
+| Bluetooth | Eigener Hintergrund-Thread mit asyncio, Geräte werden nacheinander abgefragt |
+| Doku | Sphinx mit MathJax, autodoc und Code-Links |
+| Einheiten | Intern Bq/m³, Anzeige wahlweise pCi/L. Faktor: 1 pCi/L = 37 Bq/m³ (Pikocurie, nicht Mikrocurie) |
+
+Annahmen, die du jederzeit ändern kannst:
+
+- Der i-te Wert gilt für die Stunde, die zu seinem Zeitstempel *endet*. Das wird am Gerät
+  geprüft und ist einstellbar.
+- „Spektren“ bedeutet in deiner Beschreibung die Messverläufe.
+- Dein Satz „Der Plot soll interaktiv sein, also der Graph mit Maus“ bricht ab. Ich plane
+  Zoomen, Verschieben, Werte ablesen, Bereiche markieren und Fitfenster ziehen. Falls noch
+  etwas gemeint war, sag es mir bitte.
+
+## 3. Aufbau
+
+```
+src/radonlab/
+  core/      Datenmodell, Einheiten, Zeitachse, Flags (ohne Oberfläche)
+  io/        Parser (FTLAB, Modul-JSON, CSV), Sitzungsdatei, Export
+  analysis/  Kennzahlen, Faltung, Sättigung, Korrelation, Ereignisse
+  physics/   Box-Modell, Fits, Leck, Kalibrierung
+  plotting/  PlotSpec plus Ausgabe für matplotlib und pyqtgraph
+  device/    Geräteschnittstelle, echtes Gerät, Simulator
+  cli/       Kommandozeile
+  gui/       Oberfläche
+tests/  docs/
+```
+
+Vier Regeln tragen das Projekt:
+
+1. **Jede Auswertung ist eine GUI-freie Funktion.** So bekommt die CLI alles fast umsonst,
+   und alles ist testbar.
+2. **Rohdaten bleiben unverändert.** Ausschlüsse und Sättigungsmarken sind Flags, jede
+   Auswertung speichert ihre Parameter. Dadurch ist eine Sitzung nachvollziehbar.
+3. **Eine Plotbeschreibung, zwei Ausgaben.** Eine Auswertung liefert eine `PlotSpec`;
+   Bildschirm und PDF zeigen dasselbe.
+4. **Eine Faltungs-Funktion statt vieler Sonderfälle.** `fold(serie, position,
+   gruppierung)` kombiniert frei, *wo im Zyklus* ein Wert liegt und *wonach* getrennt wird
+   (siehe E2). Tagesverlauf, Wochenverlauf und dein 10-Tage-Rhythmus sind nur Einstellungen.
+
+## 4. Physik
+
+### Ein Modell für Raum und Gefäß
+
+$$\frac{dC}{dt} = \frac{E}{V} + \lambda_v C_o - (\lambda_v + \lambda_{Rn})\,C$$
+
+Für konstante Parameter ist die Lösung:
+
+$$C(t) = C_\infty + (C_0 - C_\infty)\,e^{-\lambda_{eff} t},\quad
+\lambda_{eff} = \lambda_v + \lambda_{Rn},\quad
+C_\infty = \frac{E/V + \lambda_v C_o}{\lambda_{eff}}$$
+
+Abfall und Anstieg sind **dieselbe Gleichung** mit anderem Vorzeichen von $C_0 - C_\infty$.
+Darum deckt ein Fit beide Fälle des Gefäß-Experiments ab:
+
+- **Quelle entfernt:** $E = 0$, $C_\infty \approx C_o$ (Raumluft) oder fest $C_\infty = 0$.
+- **Quelle bleibt drin:** Der Anstieg liefert $\lambda_{eff}$ und $C_\infty$, daraus
+  $E/V = \lambda_{eff} C_\infty - \lambda_v C_o$.
+
+### Vom Fit zur Dichtigkeit
+
+1. Scheinbare Halbwertszeit: $T_{app} = \ln 2 / \lambda_{eff}$
+2. Leckrate: $\lambda_L = \ln 2/T_{app} - \lambda_{Rn}$, dazu als $T_{leck}$ ausgedrückt
+3. Leckfluss: $Q = \lambda_L V$, mit $V$ als freiem Gasvolumen (Gefäß minus Gerät)
+4. Über Fick: $Q = D\,A/L_{eff}$, also $A/L_{eff} = \lambda_L V / D$ mit
+   $D \approx 1{,}1\cdot10^{-5}\ \mathrm{m^2/s}$ für Radon in Luft
+5. Für ein rundes Loch gilt $L_{eff} = L + \pi r/2$ (Randkorrektur)
+
+Beispiel: Ein 1-mm-Loch in 3 mm Wand an 1 L Gasvolumen ergibt $\lambda_L \approx 0{,}008\ \mathrm{h^{-1}}$.
+Die scheinbare Halbwertszeit fällt von 3,8 d auf etwa 1,8 d. Die Methode ist also sehr
+empfindlich. Die Diffusionslänge in Luft beträgt etwa 2,3 m, der Zerfall im Leckkanal ist
+bei kleinen Gefäßen also vernachlässigbar.
+
+**Kalibrierkurve:** Eine Reihe mit bekannten Lecks ergibt $\lambda_L$ über $A/L_{eff}$ mit
+Geradenfit und Konfidenzband. Die Steigung sollte nahe $D/V$ liegen. Ein unbekanntes Gefäß
+wird dann mit Unsicherheit einsortiert.
+
+### Was einen Fit sonst verfälschen würde
+
+- **Sättigung:** Plateau automatisch erkennen und ausschließen, dazu eine Randzone danach,
+  weil das Gerät nahe der Sättigung vermutlich schon nicht mehr linear ist.
+- **Einschwingen:** Die ersten rund 3 h nach dem Befüllen ausschließen (Folgeprodukte).
+- **Gewichtung:** Die Varianz wächst mit C, nötig ist also ein gewichteter Fit.
+- **Hintergrund:** Der Offset ist bei einem Leck die Raumluft, nicht null. Mit einem
+  **zweiten RadonEYE im Raum** kann der echte Verlauf $C_o(t)$ ins Modell.
+- **Fitfenster:** Eine Stabilitätskurve zeigt $T_{app}$ über dem Fitbeginn, damit das Ergebnis
+  nicht an der Fensterwahl hängt.
+- **Modellvergleich:** Einfach-Exponential gegen Variante mit Offset oder Doppel-Exponential
+  per AIC. Das zeigt Wandeffekte, Adsorption oder Thoron.
+- **Druck und Temperatur:** Steigt der Außendruck, wird über ein Leck verdünnt. Bei 10 hPa/Tag
+  sind das rund 5 % von $\lambda_{Rn}$, also nicht vernachlässigbar. Mit deinen Sensordaten
+  lässt sich das herausrechnen.
+
+### Thoron: drei Quellenarten
+
+Thoron selbst zerfällt in 55,6 s und folgt dem Gerät nur, solange die Quelle da ist. Für den
+Abfall zählt vor allem sein Folgeprodukt Pb-212 mit rund 10,6 h Halbwertszeit. Das sieht aus
+wie eine schnelle Komponente am Anfang und würde ein Leck vortäuschen. Darum wählt man pro
+Experiment eine Quellenart:
+
+| Quellenart | Quelle entfernt | Quelle bleibt drin |
+|---|---|---|
+| **Ohne Thoron** | Modell wie oben | Modell wie oben |
+| **Anteil unbekannt** | Zusatzterm $a\,e^{-\lambda_{Pb} t}$ mit freiem $a$ | Freier konstanter Anteil. $\lambda_{eff}$ bleibt bestimmbar, $E/V$ wird zur Obergrenze |
+| **Anteil bekannt** | Zusatzterm mit festem $a$ aus dem Anteil | Bekannter Anteil wird abgezogen |
+
+Wie stark das RD200 auf Thoron und seine Folgeprodukte anspricht, ist noch offen. Der bekannte
+Anteil ist deshalb als *gemessener Anteil am Gerätesignal* definiert. Die Pb-212-Halbwertszeit
+wird beim Umsetzen noch belegt.
+
+### Raum
+
+- Anstieg nach dem Schließen: Luftwechsel $\lambda_v$ im Ruhezustand und Quellterm $E/V$.
+  Das ist die belastbarste Größe.
+- Lüftungsereignisse automatisch erkennen, zählen und auswerten: Häufigkeit, Tiefe,
+  Erholungszeit, typische Uhrzeit.
+- Quellterm als Zeitreihe: $E(t)/V \approx \Delta C/\Delta t + (\lambda_v + \lambda_{Rn})C - \lambda_v C_o$.
+- Grenze: Stundenwerte lösen eine 10-minütige Stoßlüftung nicht auf. Der Abfall liefert
+  dann nur eine **Untergrenze** für den Luftwechsel. Dafür ist die Live-Aufzeichnung gut.
+- Was-wäre-wenn-Rechner: Wirkung einer Lüftung, abhängig von Dauer und Häufigkeit.
+
+## 5. Etappen
+
+Jede Etappe endet lauffähig, mit Tests, Doku und Git-Commits. Die Formeln kommen direkt in
+die Docstrings und damit automatisch in die Doku.
+
+### E0: Grundgerüst
+Git, `pyproject.toml`, Paketstruktur, venv, pytest, ruff, Sphinx-Gerüst, Testdaten.
+**Fertig, wenn** `pytest` läuft und die leere Doku gebaut wird.
+
+### E1: Daten und Schnell-Auswertung per CLI
+- Parser: FTLAB-Format (mit Meas-End im Header), Modul-JSON, leere Dateien mit klarer Meldung
+- Datenmodell, Zeitanker (Start oder Ende), Zeitzonen, pCi/L ↔ Bq/m³, Lücken, Flags
+- Sättigungserkennung und Kennzahlen (Liste unten)
+- `radonlab info`, `radonlab plot`
+
+**Fertig, wenn** `radonlab info messwerte_buero.txt` die Kennzahlen zeigt und ein Plot als PDF
+entsteht.
+
+### E2: Zeitliche Muster
+- Faltung mit zwei frei kombinierbaren Einstellungen:
+  - **Position im Zyklus (x-Achse):** Stunde im Tag, Tag in der Woche, Tag im Monat,
+    Woche im Jahr, Monat im Jahr, Stunde in der Woche, oder frei: Periode und Bin-Breite
+    (z. B. 10 Tage in 6-h-Bins), mit wählbarem Startzeitpunkt
+  - **Gruppierung (eine Kurve je Gruppe):** gesamt, pro Wochentag, Werktag/Wochenende,
+    pro Woche, pro Monat, pro Jahr, pro Zyklus, oder nach Tagebuch-Ereignis
+- Beispiele: Tagesverlauf pro Monat, Wochenverlauf pro Monat, Tag-im-Monat gemittelt über
+  alle Monate, Tagesverlauf für jeden der zehn Tage eines 10-Tage-Rhythmus
+- Kalender-Positionen (Monate sind unterschiedlich lang) und feste Perioden nutzen dieselbe
+  Funktion
+- Kartesisch oder polar (12 h/24 h), mit Band für Streuung und Anzahl pro Bin
+- Wochen-, Monats- und Jahresmittel, Kalender-Heatmap
+- Periodogramm (Lomb-Scargle, kommt mit Lücken klar)
+- Statistische Prüfung, ob Unterschiede echt sind
+
+**Fertig, wenn** das CLI den Wochenverlauf aus Abschnitt 1 reproduziert.
+
+### E3: Oberfläche
+- Hauptfenster: Serienliste links, Plot Mitte, Kennzahlen rechts, Tabs für Ansichten
+- Drag & Drop, mehrere Serien, Dialog für Start/Ende
+- Zoom, Fadenkreuz, Bereiche markieren oder ausschließen, Zeitachse mit ausgesparten Bereichen
+- Farben, Linienstil, Achsen, Hell/Dunkel, Grenzwertlinien (100/300 Bq/m³)
+- Vergleichstabelle der Kennzahlen, Überlagerung ab gemeinsamem Start
+- DE/EN umschaltbar
+
+**Fertig, wenn** du mehrere Dateien hineinziehen und sie vergleichen kannst.
+
+### E4: Sitzungen und Export
+Speichern/Laden, automatisches Sichern, Kommentare, Beschriftungen im Plot, Export von Plots
+und Daten, Bericht als PDF/HTML. Dazu das **Ereignis-Tagebuch** (Fenster auf, Heizung an,
+Urlaub): Einträge erscheinen im Plot und stehen in der Faltung als Gruppierung bereit.
+**Fertig, wenn** eine gespeicherte Sitzung exakt so wieder geöffnet wird, wie sie war.
+
+### E5: Weitere Sensoren
+- CSV-Assistent: Spalten zuordnen, beliebige Abtastraten, Kennung als Sensor-Typ speicherbar
+- Mehrere y-Achsen, gemeinsame Zeitachse, Mittelung aufs Radonraster
+- Korrelation mit Verzögerung (Lag), Streudiagramm, Korrelationsmatrix
+- Neue Größen ohne Codeänderung
+- **Wetterdaten:** Außendruck, Temperatur usw. automatisch vom DWD als normale Serien laden
+
+Dafür brauche ich deinen **Beispieldatensatz aus dem Archiv**, du lieferst ihn nach.
+
+### E6: Physik
+Box-Modell, Fit mit interaktivem Fenster, Stabilitätskurve, Modellvergleich, Leckanalyse,
+Kalibrierkurve, Raum-Analysen, Lüftungserkennung, Was-wäre-wenn. Das Gasvolumen ist pro
+Experiment frei einstellbar (Standardvorschlag 5 L Gefäß minus Gerätevolumen), die
+Quellenart wird pro Experiment gewählt (siehe Abschnitt 4).
+**Fertig, wenn** die Fits synthetische Daten mit bekannten Parametern wiederfinden und die
+Halbwertszeit aus einem echten Datensatz nachvollziehbar stimmt.
+
+### E7: Live und Geräte
+Geräteschicht mit **Simulator** (damit alles ohne Bluetooth testbar ist), Scan, Status, Historie,
+Alarm, Einheit, Piepton, mehrere Geräte, Dauer-Logger mit 10-Minuten-Werten, Live-Plot, CLI.
+**Fertig, wenn** alles mit dem Simulator läuft. Am echten Gerät testest du dann selbst
+(Prüfliste siehe unten).
+
+### E8: Abschluss
+Doku komplett (Einstieg, Bedienung, Theorie, Rezepte, Code-Referenz), Installation unter
+Linux/Windows, optional fertige Pakete, Feinschliff.
+
+Die Oberfläche wächst in E4–E7 jeweils mit. E5, E6 und E7 hängen kaum voneinander ab, die
+Reihenfolge lässt sich nach Bedarf tauschen.
+
+## 6. Kennzahlen
+
+Immer dabei: Beginn, Ende, Dauer, Abdeckung, Lücken, Anzahl, Mittelwert, Median, Standardabweichung,
+Min/Max mit Zeitpunkt, steilster Anstieg und Abfall.
+
+Meine Ergänzungen:
+
+- Geometrisches Mittel und GSD (Radon ist meist log-normalverteilt, das ist üblich im Fach)
+- Perzentile P5/P25/P75/P95, IQR
+- Zeitanteil über 100 und 300 Bq/m³ (WHO- und deutscher Referenzwert), Schwellen frei wählbar
+- Integrierte Exposition in Bq·h/m³
+- Jahresmittel-Schätzung mit Warnung bei kurzen Messungen
+- Nacht/Tag- und Wochenende/Werktag-Verhältnis
+- Dominante Periode, Korrelationszeit, Anzahl Lüftungsereignisse
+- Stunden in Sättigung, Messunsicherheit aus der Zählstatistik
+
+## 7. Weitere Feature-Vorschläge
+
+- **Vorher/Nachher-Vergleich:** Zwei Zeiträume einer Messung gegenüberstellen, etwa vor und
+  nach einer Abdichtung, mit Effektgröße und Unsicherheit.
+- **Experiment-Vorlagen:** „Halbwertszeit“, „Leck-Reihe“, „Lüftungstest“, jeweils mit passenden
+  Feldern und Auswertung.
+- **Planungshilfe:** Wie lange muss ich bei gegebener Startkonzentration messen, um ein Leck
+  einer bestimmten Größe sicher zu erkennen?
+- **Rückextrapolation:** Aus dem Abfall den wahren Spitzenwert unter der Sättigung abschätzen.
+- **Anomalie-Erkennung:** Ungewöhnliche Tage automatisch hervorheben.
+
+## 8. Risiken und Prüfliste am echten Gerät
+
+1. Zeitanker: Gehört der letzte Wert zum Auslesezeitpunkt, und passt die Laufzeit zur Anzahl?
+2. Skalierung: Stimmt die Modul-Historie mit einem offiziellen Export desselben Zeitraums überein?
+3. Sättigungswert: Bei welchem Wert genau, und wie sieht das Gerät davor aus?
+4. Dauer des Historien-Downloads bei Tausenden Werten
+5. Mehrere Geräte nacheinander. Ist die Handy-App verbunden, kommt das Programm vermutlich nicht
+   ans Gerät.
+6. `radoneye` 3.0.0 verlangt `bleak~=2.0.0`. Prüfe bitte, welche Version bei dir bisher lief,
+   damit wir genau die getestete festschreiben.
+
+Sonstige Risiken: Ausgesparte Achsenbereiche in pyqtgraph sind Eigenbau (E3). Für Windows bin
+ich auf deine Tests angewiesen. Die Raum-Ergebnisse bleiben Schätzwerte, wie das Paper betont.
+
+## 9. Was ich noch von dir brauche
+
+Du lieferst nach:
+
+- Rohdaten zu `messwerte_urlaub.txt`, falls noch vorhanden
+- Beispieldatensatz der anderen Sensoren
+- Am wertvollsten: eine Halbwertszeit-Messung mit Sättigung, sonst muss E6 erst mit
+  synthetischen Daten arbeiten
+
+Bekannt: Gefäß 5 L, Volumen pro Experiment einstellbar.
