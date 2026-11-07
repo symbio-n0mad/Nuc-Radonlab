@@ -68,7 +68,8 @@ def _fold_spec(args: argparse.Namespace) -> FoldSpec:
     return FoldSpec(args.position, args.group, args.bin, args.period, origin)
 
 
-def _describe_fold(result: FoldResult, args: argparse.Namespace) -> list[str]:
+def describe_fold(result: FoldResult, unit: str, lang: str) -> list[str]:
+    """Eine Textzeile je Kurve: Maximum, Minimum, Spanne und p-Wert."""
     lines = []
     for curve in result.curves:
         if not (curve.n > 0).any():
@@ -77,12 +78,12 @@ def _describe_fold(result: FoldResult, args: argparse.Namespace) -> list[str]:
         name = result.name if result.spec.group == "all" else f"{result.name} · {curve.label}"
         text = (
             f"{name}: "
-            f"max {result.bin_label(high)} {_value(curve.mean[high], args.unit)}, "
-            f"min {result.bin_label(low)} {_value(curve.mean[low], args.unit)}, "
-            f"{tr('span', args.lang)} {_value(curve.span, args.unit)}"
+            f"max {result.bin_label(high)} {_value(curve.mean[high], unit)}, "
+            f"min {result.bin_label(low)} {_value(curve.mean[low], unit)}, "
+            f"{tr('span', lang)} {_value(curve.span, unit)}"
         )
         if curve.p_value is not None:
-            text += f", p = {curve.p_value:.3f} ({judge_p(curve.p_value, args.lang)})"
+            text += f", p = {curve.p_value:.3f} ({judge_p(curve.p_value, lang)})"
         lines.append(text)
     return lines
 
@@ -112,7 +113,7 @@ def run_profile(args: argparse.Namespace, series_list: list[Series]) -> None:
         fold(series, spec, args.tz, args.lang, args.permutations) for series in series_list
     ]
     for result in results:
-        print("\n".join(_describe_fold(result, args)))
+        print("\n".join(describe_fold(result, args.unit, args.lang)))
     if args.csv:
         _write_csv(pd.concat([_fold_frame(result, args.unit) for result in results]), args.csv)
 

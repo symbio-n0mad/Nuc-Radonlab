@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib.dates as mdates
@@ -12,22 +13,48 @@ from matplotlib.ticker import NullLocator
 
 from radonlab.plotting.spec import (
     SERIES_COLORS,
+    SERIES_COLORS_DARK,
     AnySpec,
     HeatmapSpec,
     PanelSpec,
     PlotSpec,
 )
 
-_TEXT = "#0b0b0b"
-_MUTED = "#52514e"
-_GRID = "#e4e3df"
-_BAND = "#d8d7d2"
-_MISSING = "#f1f0ec"
-#: Einfarbige Skala von hell nach dunkel für Konzentrationen (Heatmap).
-SEQUENTIAL = LinearSegmentedColormap.from_list(
-    "radonlab_blue", ["#f3f7fc", "#c6dbf3", "#86b3e8", "#2a78d6", "#1a4f99", "#0c2c5c"]
-).with_extremes(bad=_MISSING)
 _FULL_CIRCLE = 2 * np.pi
+
+
+@dataclass(frozen=True)
+class Theme:
+    """Farben einer Darstellung. :data:`LIGHT` für Druck und helle, :data:`DARK` für dunkle
+    Oberflächen. Die Reihenfarben sind dieselben acht Farbtöne, je Modus abgestimmt."""
+
+    surface: str
+    text: str
+    muted: str
+    grid: str
+    band: str
+    missing: str
+    series: tuple[str, ...]
+    heat: tuple[str, ...]
+
+
+LIGHT = Theme(
+    surface="#ffffff", text="#0b0b0b", muted="#52514e", grid="#e4e3df", band="#d8d7d2",
+    missing="#f1f0ec", series=SERIES_COLORS,
+    heat=("#f3f7fc", "#c6dbf3", "#86b3e8", "#2a78d6", "#1a4f99", "#0c2c5c"),
+)
+DARK = Theme(
+    surface="#1a1a19", text="#f0efec", muted="#c3c2b7", grid="#3a3936", band="#4a4945",
+    missing="#262624", series=SERIES_COLORS_DARK,
+    heat=("#14243a", "#1a3d6b", "#2a63ad", "#3987e5", "#86b8f0", "#dcebfb"),
+)
+
+
+def _heat_map(theme: Theme) -> LinearSegmentedColormap:
+    """Einfarbige Skala für Konzentrationen: je höher, desto kräftiger."""
+    return LinearSegmentedColormap.from_list("radonlab_heat", theme.heat).with_extremes(
+        bad=theme.missing
+    )
 
 
 def _theta(spec: PlotSpec, x) -> np.ndarray:
@@ -41,9 +68,9 @@ def _close(theta: np.ndarray, *arrays: np.ndarray) -> list[np.ndarray]:
     return [np.append(theta, theta[0] + _FULL_CIRCLE)] + [np.append(a, a[0]) for a in arrays]
 
 
-def _draw_lines(spec: PlotSpec, axes) -> None:
+def _draw_lines(spec: PlotSpec, axes, theme: Theme) -> None:
     for line in spec.lines:
-        color = SERIES_COLORS[line.slot]
+        color = line.color or theme.series[line.slot]
         x, y = line.x, line.y
         low = high = None
         if line.band is not None:
@@ -62,16 +89,17 @@ def _draw_lines(spec: PlotSpec, axes) -> None:
         dense = np.size(x) > 500
         width = 1.5 if line.emphasis == "smooth" else (0.9 if dense else 1.8)
         axes.plot(
-            x, y, color=color, linewidth=width, label=line.label, zorder=3,
-            linestyle=(0, (4, 2)) if line.dashed else "-",
+            x, y, color=color, linewidth=width if line.width is None else line.width,
+            label=line.label or None, zorder=3,
+            linestyle=(0, (4, 2)) if line.dashed else (0, (1, 2)) if line.dotted else "-",
             marker="o" if line.markers else None, markersize=4,
         )
 
 
-def _draw_bars(spec: PlotSpec, axes) -> None:
+def _draw_bars(spec: PlotSpec, axes, theme: Theme) -> None:
     for bars in spec.bars:
         x = mdates.date2num(bars.x) if spec.x_kind == "time" else np.asarray(bars.x)
-        color = SERIES_COLORS[bars.slot]
+        color = bars.color or theme.series[bars.slot]
         faded = bars.faded if bars.faded is not None else np.zeros(len(x), dtype=bool)
         axes.bar(x[~faded], bars.y[~faded], bars.width[~faded], color=color, label=bars.label,
                  zorder=3, linewidth=0)
@@ -80,7 +108,7 @@ def _draw_bars(spec: PlotSpec, axes) -> None:
                      label=bars.faded_label, zorder=3, linewidth=0)
 
 
-def _draw_references(spec: PlotSpec, axes) -> None:
+def _draw_references(spec: PlotSpec, axes, theme: Theme) -> None:
     highest = max(
         [np.nanmax(line.y) for line in spec.lines if np.isfinite(line.y).any()]
         + [np.nanmax(bars.y) for bars in spec.bars if np.isfinite(bars.y).any()],
@@ -93,39 +121,42 @@ def _draw_references(spec: PlotSpec, axes) -> None:
             continue
         if spec.polar:
             circle = np.linspace(0, _FULL_CIRCLE, 200)
-            axes.plot(circle, np.full(circle.size, reference.y), color=_MUTED, linewidth=0.8,
-                      linestyle=(0, (4, 3)), zorder=2)
-            axes.text(np.deg2rad(20), reference.y, reference.label, color=_MUTED, fontsize=8)
+            axes.plot(circle, np.full(circle.size, reference.y), color=theme.muted,
+                      linewidth=0.8, linestyle=(0, (4, 3)), zorder=2)
+            axes.text(np.deg2rad(20), reference.y, reference.label, color=theme.muted, fontsize=8)
             continue
-        axes.axhline(reference.y, color=_MUTED, linewidth=0.8, linestyle=(0, (4, 3)), zorder=2)
+        axes.axhline(reference.y, color=theme.muted, linewidth=0.8, linestyle=(0, (4, 3)),
+                     zorder=2)
         # Liegen zwei Linien dicht beieinander, bekommt nur die obere eine Beschriftung.
         if last_label_y is not None and last_label_y - reference.y < 0.04 * highest:
             continue
         last_label_y = reference.y
         axes.text(
             0.995, reference.y, reference.label, transform=axes.get_yaxis_transform(),
-            ha="right", va="bottom", color=_MUTED, fontsize=8, zorder=4,
-            bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.0, "alpha": 0.85},
+            ha="right", va="bottom", color=theme.muted, fontsize=8, zorder=4,
+            bbox={"facecolor": theme.surface, "edgecolor": "none", "pad": 1.0, "alpha": 0.85},
         )
 
 
-def _draw_axes(spec: PlotSpec, axes) -> None:
+def _draw_axes(spec: PlotSpec, axes, theme: Theme) -> None:
     """Zeichnet ein einzelnes Diagramm in vorhandene Achsen."""
-    _draw_lines(spec, axes)
-    _draw_bars(spec, axes)
+    axes.set_facecolor(theme.surface)
+    _draw_lines(spec, axes, theme)
+    _draw_bars(spec, axes, theme)
 
     shown = set()
     for band in spec.bands:
         label = None if band.label in shown else band.label
         shown.add(band.label)
-        axes.axvspan(band.x0, band.x1, color=_BAND, alpha=0.8, label=label, zorder=1, linewidth=0)
+        axes.axvspan(band.x0, band.x1, color=theme.band, alpha=0.8, label=label, zorder=1,
+                     linewidth=0)
 
-    _draw_references(spec, axes)
+    _draw_references(spec, axes, theme)
 
     for marker in spec.vertical_lines:
-        axes.axvline(marker.x, color=_MUTED, linewidth=0.8, linestyle=(0, (2, 3)), zorder=2)
+        axes.axvline(marker.x, color=theme.muted, linewidth=0.8, linestyle=(0, (2, 3)), zorder=2)
         axes.text(marker.x, 1.0, marker.label, transform=axes.get_xaxis_transform(),
-                  ha="center", va="bottom", color=_MUTED, fontsize=8)
+                  ha="center", va="bottom", color=theme.muted, fontsize=8)
 
     if spec.x_scale == "log":
         axes.set_xscale("log")
@@ -136,34 +167,36 @@ def _draw_axes(spec: PlotSpec, axes) -> None:
         if spec.x_scale == "log":
             axes.xaxis.set_minor_locator(NullLocator())
 
-    axes.tick_params(colors=_MUTED, length=3, labelsize=8)
+    axes.tick_params(colors=theme.muted, length=3, labelsize=8)
     if spec.polar:
         axes.set_theta_zero_location("N")
         axes.set_theta_direction(-1)
-        axes.grid(color=_GRID, linewidth=0.7)
-        axes.spines["polar"].set_color(_GRID)
+        axes.grid(color=theme.grid, linewidth=0.7)
+        axes.spines["polar"].set_color(theme.grid)
         if spec.y_from_zero:
             axes.set_ylim(bottom=0)
         else:
             lows = [np.nanmin(line.band[0] if line.band else line.y) for line in spec.lines]
             axes.set_ylim(bottom=0.95 * min(lows))
         axes.set_rlabel_position(100)
-        axes.set_title(spec.ylabel, color=_MUTED, fontsize=8, loc="right")
+        axes.set_title(spec.ylabel, color=theme.muted, fontsize=8, loc="right")
         return
 
     if spec.x_limits and spec.x_kind == "number":
         axes.set_xlim(*spec.x_limits)
+    elif any(line.markers for line in spec.lines):
+        axes.margins(x=0.02)  # Randpunkte nicht abschneiden
     elif not spec.bars:
         axes.margins(x=0)
     if spec.y_from_zero:
         axes.set_ylim(bottom=0)
-    axes.set_xlabel(spec.xlabel, color=_MUTED, fontsize=9)
-    axes.set_ylabel(spec.ylabel, color=_MUTED, fontsize=9)
-    axes.grid(axis="y", color=_GRID, linewidth=0.7)
+    axes.set_xlabel(spec.xlabel, color=theme.muted, fontsize=9)
+    axes.set_ylabel(spec.ylabel, color=theme.muted, fontsize=9)
+    axes.grid(axis="y", color=theme.grid, linewidth=0.7)
     axes.set_axisbelow(True)
     for side in ("top", "right", "left"):
         axes.spines[side].set_visible(False)
-    axes.spines["bottom"].set_color(_MUTED)
+    axes.spines["bottom"].set_color(theme.muted)
     if spec.x_kind == "time":
         axes.xaxis_date(tz=spec.tz)
         locator = mdates.AutoDateLocator(tz=spec.tz)
@@ -178,27 +211,28 @@ def _needs_legend(spec: PlotSpec) -> bool:
     return len(labeled) + len(spec.bars) > 1 or bool(spec.bands) or faded or smoothed
 
 
-def _finish(figure: Figure, title: str, note: str) -> None:
-    figure.suptitle(title, color=_TEXT, x=0.01, ha="left", fontsize=12)
+def _finish(figure: Figure, title: str, note: str, theme: Theme) -> None:
+    figure.set_facecolor(theme.surface)
+    figure.suptitle(title, color=theme.text, x=0.01, ha="left", fontsize=12)
     if note:
         figure.get_layout_engine().set(rect=(0, 0.045, 1, 0.955))
-        figure.text(0.01, 0.012, note, color=_MUTED, fontsize=8, ha="left", va="bottom")
+        figure.text(0.01, 0.012, note, color=theme.muted, fontsize=8, ha="left", va="bottom")
 
 
-def _draw_single(spec: PlotSpec, figure: Figure) -> None:
+def _draw_single(spec: PlotSpec, figure: Figure, theme: Theme) -> None:
     axes = figure.add_subplot(projection="polar" if spec.polar else None)
-    _draw_axes(spec, axes)
+    _draw_axes(spec, axes, theme)
     if _needs_legend(spec):
         if spec.polar:
             axes.legend(loc="upper center", bbox_to_anchor=(0.5, -0.06), ncols=2,
-                        frameon=False, fontsize=8, labelcolor=_MUTED)
+                        frameon=False, fontsize=8, labelcolor=theme.muted)
         else:
             axes.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncols=4, frameon=False,
-                        fontsize=8, labelcolor=_MUTED, borderaxespad=0.2)
-    _finish(figure, spec.title, spec.note)
+                        fontsize=8, labelcolor=theme.muted, borderaxespad=0.2)
+    _finish(figure, spec.title, spec.note, theme)
 
 
-def _draw_panels(spec: PanelSpec, figure: Figure) -> None:
+def _draw_panels(spec: PanelSpec, figure: Figure, theme: Theme) -> None:
     rows = int(np.ceil(len(spec.panels) / spec.columns))
     polar = spec.panels[0].polar
     grid = figure.subplots(
@@ -206,23 +240,23 @@ def _draw_panels(spec: PanelSpec, figure: Figure) -> None:
         sharey=spec.share_y, subplot_kw={"projection": "polar"} if polar else None,
     )
     for axes, panel in zip(grid.flat, spec.panels, strict=False):
-        _draw_axes(panel, axes)
-        axes.set_title(panel.title, color=_TEXT, fontsize=9, loc="left")
+        _draw_axes(panel, axes, theme)
+        axes.set_title(panel.title, color=theme.text, fontsize=9, loc="left")
         if not polar:
             axes.label_outer()
     for axes in list(grid.flat)[len(spec.panels):]:
         axes.set_visible(False)
-    _finish(figure, spec.title, spec.note)
+    _finish(figure, spec.title, spec.note, theme)
 
 
-def _draw_heatmap(spec: HeatmapSpec, figure: Figure) -> None:
+def _draw_heatmap(spec: HeatmapSpec, figure: Figure, theme: Theme) -> None:
     axes = figure.add_subplot()
     # Die Datumsachse muss vor dem Zeichnen stehen, sonst gehen die Grenzen verloren.
     axes.yaxis_date(tz=spec.tz)
     days = mdates.date2num(spec.days)
     mesh = axes.pcolormesh(
         spec.column_edges, days, np.ma.masked_invalid(spec.values),
-        cmap=SEQUENTIAL, shading="flat",
+        cmap=_heat_map(theme), shading="flat",
     )
     locator = mdates.AutoDateLocator(tz=spec.tz)
     axes.yaxis.set_major_locator(locator)
@@ -230,15 +264,15 @@ def _draw_heatmap(spec: HeatmapSpec, figure: Figure) -> None:
     axes.set_ylim(days[-1], days[0])
     axes.set_xticks(range(0, 25, 3))
     axes.set_xlim(0, 24)
-    axes.set_xlabel(spec.xlabel, color=_MUTED, fontsize=9)
-    axes.tick_params(colors=_MUTED, length=3, labelsize=8)
+    axes.set_xlabel(spec.xlabel, color=theme.muted, fontsize=9)
+    axes.tick_params(colors=theme.muted, length=3, labelsize=8)
     for side in axes.spines.values():
         side.set_visible(False)
     colorbar = figure.colorbar(mesh, ax=axes, pad=0.02, fraction=0.04)
-    colorbar.set_label(spec.colorbar_label, color=_MUTED, fontsize=9)
+    colorbar.set_label(spec.colorbar_label, color=theme.muted, fontsize=9)
     colorbar.outline.set_visible(False)
-    colorbar.ax.tick_params(colors=_MUTED, labelsize=8)
-    _finish(figure, spec.title, "")
+    colorbar.ax.tick_params(colors=theme.muted, labelsize=8)
+    _finish(figure, spec.title, "", theme)
 
 
 def figure_size(spec: AnySpec) -> tuple[float, float]:
@@ -254,21 +288,24 @@ def figure_size(spec: AnySpec) -> tuple[float, float]:
     return 10.0, 5.0
 
 
-def draw(spec: AnySpec, figure: Figure) -> None:
+def draw(spec: AnySpec, figure: Figure, theme: Theme = LIGHT) -> None:
     """Zeichnet eine beliebige Plotbeschreibung in eine Figure."""
+    engine = figure.get_layout_engine()
+    if engine is not None and hasattr(engine, "set"):
+        engine.set(rect=(0, 0, 1, 1))  # Platz für eine Fußnote vom letzten Mal freigeben
     if isinstance(spec, HeatmapSpec):
-        _draw_heatmap(spec, figure)
+        _draw_heatmap(spec, figure, theme)
     elif isinstance(spec, PanelSpec):
-        _draw_panels(spec, figure)
+        _draw_panels(spec, figure, theme)
     else:
-        _draw_single(spec, figure)
+        _draw_single(spec, figure, theme)
 
 
-def save(spec: AnySpec, path: str | Path, dpi: int = 200) -> None:
+def save(spec: AnySpec, path: str | Path, dpi: int = 200, theme: Theme = LIGHT) -> None:
     """Schreibt den Plot in eine Datei; das Format folgt aus der Endung."""
     figure = Figure(figsize=figure_size(spec), layout="constrained")
-    draw(spec, figure)
-    figure.savefig(path, dpi=dpi)
+    draw(spec, figure, theme)
+    figure.savefig(path, dpi=dpi, facecolor=theme.surface)
 
 
 def show(spec: AnySpec) -> None:

@@ -33,7 +33,14 @@ SERIES_COLORS = (
     "#2a78d6", "#eb6834", "#1baf7a", "#eda100",
     "#e87ba4", "#008300", "#6250d6", "#e34948",
 )
+#: Dieselben acht Farbtöne, abgestimmt auf dunklen Hintergrund.
+SERIES_COLORS_DARK = (
+    "#3987e5", "#d95926", "#199e70", "#c98500",
+    "#d55181", "#008300", "#9085e9", "#e66767",
+)
 MAX_SERIES = len(SERIES_COLORS)
+#: Neutrales Grau für Punkte mit geringer Abdeckung, in hellem und dunklem Schema lesbar.
+LOW_COVERAGE_COLOR = "#9a9893"
 #: Ab so vielen Zeiträumen werden Mittelwerte als Linie statt als Balken gezeichnet.
 MAX_BARS = 60
 
@@ -45,7 +52,10 @@ class Line:
     Attributes:
         band: Optional untere und obere Grenze einer Fläche um die Kurve.
         dashed: Gestrichelt, etwa für die zweite Tageshälfte im 12-h-Polarplot.
+        dotted: Gepunktet.
         markers: Punkte an den Werten zeigen.
+        color: Eigene Farbe statt der Farbe des Platzes ``slot``.
+        width: Eigene Linienstärke in Punkt.
     """
 
     x: np.ndarray
@@ -55,7 +65,10 @@ class Line:
     emphasis: Literal["normal", "raw", "smooth"] = "normal"
     band: tuple[np.ndarray, np.ndarray] | None = None
     dashed: bool = False
+    dotted: bool = False
     markers: bool = False
+    color: str | None = None
+    width: float | None = None
 
 
 @dataclass
@@ -73,6 +86,7 @@ class Bars:
     slot: int = 0
     faded: np.ndarray | None = None
     faded_label: str = ""
+    color: str | None = None
 
 
 @dataclass
@@ -459,8 +473,12 @@ def means_spec(
                      faded_label=tr("low_coverage", lang))
             )
         else:
-            spec.lines.append(Line(middle, np.where(low, np.nan, y), table.name, slot,
-                                   markers=True))
+            spec.lines.append(Line(middle, y, table.name, slot, markers=True))
+            if low.any():
+                label = tr("low_coverage", lang) if not any(
+                    line.label == tr("low_coverage", lang) for line in spec.lines) else ""
+                spec.lines.append(Line(middle, np.where(low, y, np.nan), label, slot,
+                                       markers=True, color=LOW_COVERAGE_COLOR, width=0.0))
     return spec
 
 

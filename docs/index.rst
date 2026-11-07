@@ -16,5 +16,6 @@ im Programmieren hast. Jede Formel steht unter :doc:`kennzahlen`, jeweils mit Li
    saettigung
    kennzahlen
    muster
+   oberflaeche
    aufbau
    api

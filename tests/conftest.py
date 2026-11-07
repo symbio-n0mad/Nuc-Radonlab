@@ -1,3 +1,8 @@
+import os
+
+# Die Oberflächentests laufen ohne Bildschirm.
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
 from pathlib import Path
 
 import pytest

@@ -2,7 +2,7 @@
 
 Arbeitstitel `radonlab`. Der Name `radoneye` ist schon durch das Bluetooth-Modul belegt.
 
-Stand: 2026-11-07. E0, E1, die E1-Nacharbeit und E2 sind fertig. Als Nächstes folgt E3.
+Stand: 2026-11-07. E0 bis E3 sind fertig. Als Nächstes folgt E4.
 
 ## 1. Was die Sichtung ergeben hat
 
@@ -326,7 +326,15 @@ Periodogramm Obertöne meldet. Gruppierung nach Tagebuch-Ereignissen folgt mit d
 
 **Fertig, wenn** das CLI den Wochenverlauf aus Abschnitt 1 reproduziert.
 
-### E3: Oberfläche
+### E3: Oberfläche (erledigt)
+
+Umgesetzt mit diesen Entscheidungen: Der Verlauf nutzt pyqtgraph, die Analyse-Ansichten zeigen
+dieselben matplotlib-Plots wie die Kommandozeile (eingebettet, mit Zoom und Speichern). Die
+Sprachumschaltung nutzt die eigene Texttabelle statt Qt Linguist, damit Nachfolger nur eine
+Python-Datei pflegen. Die Seitenleiste zeigt die Kennzahlen der ausgewählten Reihe, der Reiter
+„Vergleich“ alle nebeneinander. Noch offen: Der Export berücksichtigt ausgesparte Zeiträume nicht,
+und die Oberfläche ist nur unter Linux (offscreen) getestet.
+
 - Hauptfenster: Serienliste links, Plot Mitte, Kennzahlen rechts, Tabs für Ansichten
 - Drag & Drop, mehrere Serien, Dialog für Start/Ende
 - Zoom, Fadenkreuz, Bereiche markieren oder ausschließen, Zeitachse mit ausgesparten Bereichen

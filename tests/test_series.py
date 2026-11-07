@@ -68,3 +68,11 @@ def test_crop_needs_anchor_and_values():
 def test_anchor_requires_timezone():
     with pytest.raises(ValueError):
         TimeAnchor("start", pd.Timestamp("2025-01-01"))
+
+
+def test_epoch_seconds_independent_of_resolution():
+    from radonlab.core.series import epoch_seconds
+
+    times = pd.DatetimeIndex(["2025-01-01 00:00"], tz="UTC")
+    for unit in ("s", "ms", "us", "ns"):
+        assert epoch_seconds(times.as_unit(unit))[0] == 1735689600.0

@@ -86,3 +86,13 @@ def test_every_kind_renders(series, tmp_path, kind):
     mpl.save(builders[kind](), path, dpi=50)
     assert path.stat().st_size > 1000
     assert np.isfinite(mpl.figure_size(builders[kind]())).all()
+
+
+def test_means_lines_keep_low_coverage_points_in_gray():
+    from radonlab.plotting.spec import LOW_COVERAGE_COLOR
+
+    short = weekend_pattern(weeks=9)
+    spec = means_spec([period_means(short, "month"), period_means(short, "month")])
+    gray = [line for line in spec.lines if line.color == LOW_COVERAGE_COLOR]
+    assert len(gray) == 2 and np.isfinite(gray[0].y).sum() == 1
+    assert np.isfinite(spec.lines[0].y).all()

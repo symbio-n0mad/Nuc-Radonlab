@@ -1,0 +1,97 @@
+Oberfläche
+==========
+
+Start
+-----
+
+.. code-block:: bash
+
+   .venv/bin/pip install -e ".[gui]"
+   .venv/bin/radonlab-gui
+   .venv/bin/radonlab-gui messwerte_buero.txt keller.txt
+
+Dateien lassen sich auch auf das Fenster ziehen. Dateien ohne Messwerte oder mit unbekanntem
+Format werden in einer Meldung genannt; die übrigen werden trotzdem geladen.
+
+Aufbau
+------
+
+**Links: Messreihen.** Das Häkchen schaltet eine Reihe ein oder aus. Die ausgewählte Reihe wird im
+Verlauf etwas kräftiger gezeichnet und ist die Reihe für Heatmap, Zerlegung, gruppierte Muster und
+das Ausschließen von Werten. Doppelklick öffnet den Zeitanker, das Kontextmenü (rechte Maustaste)
+die Darstellung: Name, Farbe, Linienstärke, Linienart.
+
+**Mitte: Ansichten.**
+
+``Verlauf``
+   Alle sichtbaren Reihen über Datum und Uhrzeit oder über die Messdauer ab Start. Die zweite
+   Ansicht legt Messungen mit verschiedenem Beginn übereinander und zeigt auch Reihen ohne
+   Uhrzeit.
+``Muster``
+   Tages-, Wochen- und Zyklusverläufe mit Rotationstest, siehe :doc:`muster`. Bei Gruppierung
+   „gesamt“ werden alle sichtbaren Reihen verglichen, sonst gilt die ausgewählte.
+``Zeiträume``, ``Heatmap``, ``Periodogramm``, ``Zerlegung``
+   Wie die gleichnamigen Befehle der Kommandozeile.
+``Vergleich``
+   Die Kennzahlen aller sichtbaren Reihen nebeneinander.
+
+**Rechts: Kennzahlen** der ausgewählten Reihe. Sie werden im Hintergrund berechnet, das dauert
+pro Reihe etwa eine Sekunde.
+
+Der Verlauf mit der Maus
+------------------------
+
+* **Mausrad:** zoomen. **Linke Taste ziehen:** verschieben. **Rechte Taste ziehen:** Achsen
+  einzeln strecken.
+* Die y-Achse passt sich beim Verschieben an den sichtbaren Ausschnitt an.
+* Das **Fadenkreuz** zeigt unten in der Statusleiste Wochentag, Datum, Uhrzeit und den Wert jeder
+  Reihe an dieser Stelle.
+* **Alles zeigen** (Strg+0) stellt den ganzen Verlauf wieder her.
+
+Bereiche
+--------
+
+**Bereich wählen** (Strg+R) blendet einen verschiebbaren Bereich ein. Seine Ränder lassen sich
+ziehen. Dann:
+
+``Ausschließen``
+   Die Werte der ausgewählten Reihe in diesem Bereich zählen nicht mehr für Kennzahlen und
+   Muster. Sie bleiben als graue gepunktete Linie sichtbar, die Rohdaten bleiben erhalten.
+``Wieder einschließen``
+   Hebt das Ausschließen im Bereich auf.
+``Achse aussparen``
+   Schneidet den Zeitraum aus der Zeitachse heraus, für alle Reihen, etwa einen Urlaub ohne
+   Messung. Eine gepunktete Linie markiert die Schnittstelle. ``Aussparungen aufheben`` stellt die
+   Achse wieder her. Beim Export werden Aussparungen noch nicht berücksichtigt.
+``Auf Bereich zoomen``
+   Zeigt genau den Bereich.
+
+Gesättigte Abschnitte erscheinen als graue Fläche hinter der Kurve.
+
+Einstellungen
+-------------
+
+Im Menü **Ansicht**: Einheit (Bq/m³ oder pCi/L), Farbschema (wie System, hell, dunkel), Sprache
+(Deutsch, Englisch) und die Grenzwertlinien. Die Einstellungen und die Fensteraufteilung bleiben
+beim nächsten Start erhalten.
+
+Export
+------
+
+**Plot exportieren** (Strg+E) speichert die gerade sichtbare Ansicht als PDF, PNG oder SVG. Der
+Export ist immer hell, damit er sich drucken lässt, und nutzt die eigenen Farben der Reihen.
+
+Für Entwickler
+--------------
+
+Die Oberfläche rechnet nicht selbst. Sie ruft dieselben Funktionen auf wie die Kommandozeile und
+zeichnet Analysen mit derselben Plotbeschreibung (:mod:`radonlab.plotting.spec`). Nur der Verlauf
+nutzt pyqtgraph, weil er auch Millionen Werte flüssig zoomen muss.
+
+* :mod:`radonlab.gui.workspace`: alle geladenen Reihen; jede Ansicht hört auf seine Signale.
+* :mod:`radonlab.gui.worker`: Rechnungen im Hintergrund, veraltete Ergebnisse verfallen.
+* :mod:`radonlab.gui.gaps` und :mod:`radonlab.gui.time_axis`: ausgesparte Zeiträume und die
+  Zeitachse mit Zeitzone.
+* :mod:`radonlab.gui.texts`: alle Texte der Oberfläche auf Deutsch und Englisch.
+
+Die Tests der Oberfläche laufen ohne Bildschirm (``QT_QPA_PLATFORM=offscreen``).

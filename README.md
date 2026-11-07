@@ -6,12 +6,20 @@ Auswertung und Darstellung von RadonEYE-Messdaten. Der Projektplan steht in [PLA
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -e ".[dev,docs]"
+.venv/bin/pip install -e ".[gui,dev,docs]"
 ```
 
 Unter Windows heißt der Pfad `.venv\Scripts\pip`.
 
-## Schnellstart
+## Oberfläche
+
+```bash
+.venv/bin/radonlab-gui
+```
+
+Dateien lassen sich auf das Fenster ziehen. Bedienung: siehe Doku, Kapitel „Oberfläche“.
+
+## Kommandozeile
 
 ```bash
 .venv/bin/radonlab info plotRDE/messwerte_buero.txt

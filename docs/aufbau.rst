@@ -9,6 +9,7 @@ Aufbau des Codes
      analysis/  Sättigung, Kennzahlen, Faltung, Zeiträume, Periodogramm, Zerlegung
      plotting/  Plotbeschreibung und Ausgabe
      cli/       Kommandozeile
+     gui/       Oberfläche (PySide6, pyqtgraph)
 
 Der Weg der Daten bei ``radonlab info``:
 

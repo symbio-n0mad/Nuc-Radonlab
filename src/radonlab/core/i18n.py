@@ -135,6 +135,11 @@ _MONTHS = {
 }
 
 
+def register(texts: dict[str, tuple[str, str]]) -> None:
+    """Fügt weitere Texte hinzu, etwa die der Oberfläche."""
+    _TEXTS.update(texts)
+
+
 def tr(key: str, lang: str = "de", **values) -> str:
     """Liefert den Text zu ``key`` in der Sprache ``lang`` (``de`` oder ``en``).
 

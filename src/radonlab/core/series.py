@@ -46,6 +46,14 @@ class Flag(enum.IntFlag):
     INVALID = 4  #: Ungültiger Wert.
 
 
+def epoch_seconds(times: pd.DatetimeIndex) -> np.ndarray:
+    """Zeitpunkte als Sekunden seit 1.1.1970 UTC.
+
+    Unabhängig davon, ob pandas intern in Nano- oder Mikrosekunden speichert.
+    """
+    return np.asarray((times - pd.Timestamp(0, tz="UTC")) / pd.Timedelta(seconds=1), dtype=float)
+
+
 def localize(value: str | pd.Timestamp, tz: str = DEFAULT_TZ) -> pd.Timestamp:
     """Macht aus einer Ortszeit ohne Zeitzone einen eindeutigen Zeitpunkt.
 

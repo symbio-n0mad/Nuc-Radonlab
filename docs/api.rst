@@ -48,3 +48,27 @@ Code-Referenz
 
 .. automodule:: radonlab.cli.report
    :members:
+
+Oberfläche
+----------
+
+.. automodule:: radonlab.gui.workspace
+   :members:
+
+.. automodule:: radonlab.gui.gaps
+   :members:
+
+.. automodule:: radonlab.gui.time_axis
+   :members:
+
+.. automodule:: radonlab.gui.worker
+   :members:
+
+.. automodule:: radonlab.gui.plot_view
+   :members:
+
+.. automodule:: radonlab.gui.analysis_tabs
+   :members:
+
+.. automodule:: radonlab.gui.settings
+   :members:
