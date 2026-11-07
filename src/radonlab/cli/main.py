@@ -19,20 +19,25 @@ from pathlib import Path
 import pandas as pd
 
 from radonlab import __version__
+from radonlab.analysis.correlate import correlate, correlation_matrix
 from radonlab.analysis.fold import DEFAULT_PERMUTATIONS, GROUPS, POSITIONS
 from radonlab.analysis.periods import FREQUENCIES
 from radonlab.analysis.saturation import DEFAULT_MIN_RUN, mark_saturation
 from radonlab.analysis.stats import summarize
 from radonlab.cli.patterns import HANDLERS, emit
-from radonlab.cli.physics import run_decay
+from radonlab.cli.physics import describe_correlation, run_decay
 from radonlab.cli.report import format_table
 from radonlab.core.durations import parse_duration_h
 from radonlab.core.errors import RadonlabError
+from radonlab.core.i18n import tr
 from radonlab.core.series import DEFAULT_TZ, Series, TimeAnchor, localize
 from radonlab.core.units import BQ_M3, PCI_L, normalize_unit
-from radonlab.io.loader import load
+from radonlab.io.dwd import Client as DwdClient
+from radonlab.io.dwd import find_stations
+from radonlab.io.loader import load_many, looks_like_table, read_text
 from radonlab.io.session import SUFFIX, Session, event_tuples, load_session, read_events_csv
-from radonlab.plotting.spec import timeseries_spec
+from radonlab.io.table import detect_profile, load_profile
+from radonlab.plotting.spec import correlation_spec, matrix_spec, stacked_timeseries_spec
 from radonlab.report import ReportInput, write_report
 
 
@@ -41,7 +46,7 @@ def _thresholds(text: str) -> tuple[float, ...]:
 
 
 #: Befehle, die Kalenderzeit brauchen und ohne Zeitanker nicht rechnen können.
-NEEDS_ANCHOR = {"profile", "means", "heatmap", "decompose"}
+NEEDS_ANCHOR = {"profile", "means", "heatmap", "decompose", "correlate"}
 
 
 def _duration(text: str) -> float:
@@ -57,6 +62,16 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="Messdateien oder Sitzungen (.rdeproj)")
     common.add_argument("--events", type=Path, metavar="CSV",
                         help="Ereignis-Tagebuch als CSV (start,end,category,text)")
+    sensors = common.add_argument_group("Sensoren und Wetter")
+    sensors.add_argument("--profile", type=Path, metavar="JSON",
+                         help="Sensorprofil für Tabellen ohne RadonEYE-Format")
+    sensors.add_argument("--interval", type=_duration, metavar="DAUER",
+                         help="Abstand der Zeilen für Tabellen ohne Zeitspalte, z. B. 1min")
+    sensors.add_argument("--dwd", metavar="STATION",
+                         help="DWD-Wetterdaten dazuladen: Stationskennung oder Name")
+    sensors.add_argument("--dwd-params", default="temperature,pressure", metavar="LISTE",
+                         help="DWD-Messgrößen: temperature, humidity, pressure, pressure_msl, "
+                              "wind_speed, precipitation (Standard: temperature,pressure)")
     time = common.add_argument_group("Zeitachse")
     time.add_argument(
         "-b", "--start", action="append", metavar="ZEIT",
@@ -210,6 +225,21 @@ def _build_parser() -> argparse.ArgumentParser:
     decay.add_argument("--log", action=argparse.BooleanOptionalAction, default=True,
                        help="Logarithmische y-Achse (Standard: an)")
 
+    correlation = commands.add_parser(
+        "correlate", parents=[common, output],
+        help="Zusammenhang zweier oder mehrerer Reihen (mit Zeitversatz)",
+        description="Bei zwei Reihen: Streudiagramm und Korrelation je Versatz. Bei mehr "
+        "Reihen: Korrelationsmatrix. Die Textausgabe zeigt immer alle drei Ebenen.",
+    )
+    correlation.add_argument("--level", choices=["raw", "deseasoned", "daily"],
+                             default="deseasoned",
+                             help="Ebene für den Plot: Rohdaten, ohne Tagesgang (Standard) oder "
+                                  "Tagesmittel")
+    correlation.add_argument("--max-lag", type=_duration, default=48.0, metavar="DAUER",
+                             help="Größter untersuchter Versatz (Standard: 48h)")
+    correlation.add_argument("--grid", type=_duration, metavar="DAUER",
+                             help="Gemeinsames Raster (Standard: gröbster Messabstand)")
+
     report = commands.add_parser("report", parents=[common],
                                  help="Bericht als HTML oder PDF schreiben")
     report.add_argument("-o", "--output", type=Path, required=True,
@@ -245,11 +275,20 @@ def _prepare(path: Path, anchor: TimeAnchor | None, args: argparse.Namespace) ->
         session = load_session(path)
         args.sessions.append(session)
         return [_check(_crop(entry.series, args), args) for entry in session.entries]
-    series = load(path, args.tz)
-    stamp_at = f"interval_{args.stamp}"
-    series = series.with_anchor(anchor or series.anchor, stamp_at)
-    series, _ = mark_saturation(series, args.sat_min_run, args.sat_level)
-    return [_check(_crop(series, args), args)]
+    profile = load_profile(args.profile) if args.profile else None
+    if profile is not None and args.interval:
+        profile.interval_s = args.interval * 3600
+    if profile is None and args.interval and looks_like_table(path):
+        profile = detect_profile(read_text(path))
+        profile.interval_s = args.interval * 3600
+    result = []
+    for series in load_many(path, args.tz, profile):
+        if series.quantity == "radon" or series.anchor is None:
+            stamp_at = f"interval_{args.stamp}" if series.quantity == "radon" else series.stamp_at
+            series = series.with_anchor(anchor or series.anchor, stamp_at)
+        series, _ = mark_saturation(series, args.sat_min_run, args.sat_level)
+        result.append(_check(_crop(series, args), args))
+    return result
 
 
 def _crop(series: Series, args: argparse.Namespace) -> Series:
@@ -282,11 +321,56 @@ def _load_all(args: argparse.Namespace) -> tuple[list[Series], bool]:
         except RadonlabError as error:
             print(f"Fehler: {error}", file=sys.stderr)
             failed = True
+    if args.dwd and loaded:
+        loaded.extend(_weather(args, loaded))
     args.diary = read_events_csv(args.events, args.tz) if args.events else []
     for session in args.sessions:
         args.diary.extend(session.events)
     args.event_tuples = event_tuples(args.diary)
     return loaded, failed
+
+
+def _weather(args: argparse.Namespace, loaded: list[Series]) -> list[Series]:
+    """Lädt DWD-Daten für den Zeitraum der geladenen Reihen."""
+    anchored = [series for series in loaded if series.anchor is not None]
+    if not anchored:
+        raise RadonlabError("Für Wetterdaten braucht mindestens eine Reihe eine Uhrzeit.")
+    start = min(series.start_time for series in anchored)
+    end = max(series.end_time for series in anchored)
+    parameters = [part.strip() for part in args.dwd_params.split(",") if part.strip()]
+    client = DwdClient()
+    found = find_stations(client.stations(parameters[0]), args.dwd)
+    if not found:
+        raise RadonlabError(f"Keine DWD-Station passt zu {args.dwd!r}.")
+    station = found[0]
+    print(f"DWD-Station {station.id} {station.name} ({station.state}, {station.height:.0f} m)",
+          file=sys.stderr)
+    return [mark_saturation(series)[0] for series in
+            client.series(station, parameters, start, end)]
+
+
+def _run_correlate(args: argparse.Namespace, series_list: list[Series]) -> None:
+    if len(series_list) < 2:
+        raise RadonlabError("Für einen Zusammenhang braucht es mindestens zwei Reihen.")
+    grid = args.grid * 3600 if args.grid else None
+    first = series_list[0]
+    for other in series_list[1:]:
+        for level in ("raw", "deseasoned", "daily"):
+            try:
+                result = correlate(first, other, level, args.max_lag, args.tz, grid)
+            except RadonlabError as error:
+                print(f"{first.name} ↔ {other.name} ({tr('level_' + level, args.lang)}): {error}")
+                continue
+            print("\n".join(describe_correlation(result, args.lang)))
+    if len(series_list) == 2:
+        result = correlate(first, series_list[1], args.level, args.max_lag, args.tz, grid)
+        spec = correlation_spec(result, first.display_unit(args.unit),
+                                series_list[1].display_unit(args.unit), first.quantity,
+                                series_list[1].quantity, args.lang)
+    else:
+        names, values, p_values = correlation_matrix(series_list, args.level, args.tz, grid)
+        spec = matrix_spec(names, values, p_values, args.level, args.lang)
+    emit(spec, args)
 
 
 def _merged(args: argparse.Namespace) -> Session:
@@ -315,7 +399,7 @@ def _run_plot(args: argparse.Namespace, series_list: list[Series]) -> None:
     groups = [[series] for series in series_list] if args.separate else [series_list]
     extras = _merged(args)
     for group in groups:
-        spec = timeseries_spec(
+        spec = stacked_timeseries_spec(
             group, args.unit, args.tz, args.xaxis, args.thresholds, args.smooth, args.lang,
             extras.events, extras.annotations, extras.gaps,
         )
@@ -340,7 +424,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         series_list, failed = _load_all(args)
         handlers = {"info": _run_info, "plot": _run_plot, "decay": run_decay,
-                    "report": _run_report, **HANDLERS}
+                    "report": _run_report, "correlate": _run_correlate, **HANDLERS}
         if series_list:
             handlers[args.command](args, series_list)
     except RadonlabError as error:

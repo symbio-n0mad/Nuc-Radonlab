@@ -25,12 +25,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from radonlab.analysis.correlate import correlate, correlation_matrix
 from radonlab.analysis.decompose import decompose
 from radonlab.analysis.fold import GROUPS, POSITIONS, FoldSpec, fold
 from radonlab.analysis.periods import FREQUENCIES, period_means
 from radonlab.analysis.spectrum import amplitude_spectrum
 from radonlab.cli.patterns import describe_fold
-from radonlab.cli.physics import describe_decay
+from radonlab.cli.physics import describe_correlation, describe_decay
 from radonlab.core.durations import format_hours, parse_duration_h
 from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import tr
@@ -46,9 +47,11 @@ from radonlab.plotting.mpl import LIGHT, Theme
 from radonlab.plotting.spec import (
     MAX_SERIES,
     AnySpec,
+    correlation_spec,
     decay_spec,
     decomposition_spec,
     heatmap_spec,
+    matrix_spec,
     means_spec,
     profile_spec,
     spectrum_spec,
@@ -210,6 +213,18 @@ class AnalysisTab(QWidget):
             raise RadonlabError(tr("needs_series", self.settings.language))
         return entry
 
+    def same_quantity(self, entries: list[Entry]) -> tuple[list[Entry], str, str]:
+        """Nur Reihen derselben Größe wie die ausgewählte; dazu Größe und Anzeigeeinheit.
+
+        Radon und Temperatur in einem Tagesverlauf übereinander wären nicht vergleichbar.
+        """
+        reference = self.workspace.current_entry() or (entries[0] if entries else None)
+        if reference is None:
+            raise RadonlabError(tr("needs_series", self.settings.language))
+        kind = reference.series.quantity
+        same = [entry for entry in entries if entry.series.quantity == kind]
+        return same or [reference], kind, reference.series.display_unit(self.settings.unit)
+
     def refresh(self) -> None:
         """Rechnet neu, sofern sichtbar."""
         if not self.isVisible():
@@ -275,19 +290,20 @@ class ProfileTab(AnalysisTab):
         self.clock.setText(tr("clock12", lang))
 
     def prepare(self) -> Job:
-        lang, unit, tz = self.settings.language, self.settings.unit, self.settings.tz
+        lang, tz = self.settings.language, self.settings.tz
         position, group = self.position.currentData(), self.group.currentData()
         events = event_tuples(self.workspace.events)
         spec = FoldSpec(position, group, _duration(self.bin.text()),
                         _duration(self.period.text()), events=events)
         if group == "all":
-            entries = self.anchored(self.workspace.visible())
+            entries, kind, unit = self.same_quantity(self.anchored(self.workspace.visible()))
         else:
-            entries = self.anchored([self.current()])
+            entries, kind, unit = self.same_quantity(self.anchored([self.current()]))
         series = [entry.series for entry in entries]
+        thresholds = self.settings.thresholds if kind == "radon" else ()
         options = dict(stat=self.stat.currentData(), band=self.band.currentData(),
                        polar=self.polar.isChecked(), clock=12 if self.clock.isChecked() else 24,
-                       unit=unit, thresholds=self.settings.thresholds, lang=lang)
+                       unit=unit, thresholds=thresholds, lang=lang)
 
         def job() -> tuple[AnySpec, str]:
             results = [fold(item, spec, tz, lang) for item in series]
@@ -312,9 +328,11 @@ class MeansTab(AnalysisTab):
             self.by.setCurrentIndex(self.by.findData("month"))
 
     def prepare(self) -> Job:
-        lang, unit, tz = self.settings.language, self.settings.unit, self.settings.tz
-        series = [entry.series for entry in self.anchored(self.workspace.visible())]
-        freq, thresholds = self.by.currentData(), self.settings.thresholds
+        lang, tz = self.settings.language, self.settings.tz
+        entries, kind, unit = self.same_quantity(self.anchored(self.workspace.visible()))
+        series = [entry.series for entry in entries]
+        freq = self.by.currentData()
+        thresholds = self.settings.thresholds if kind == "radon" else ()
 
         def job() -> tuple[AnySpec, str]:
             tables = [period_means(item, freq, tz, lang) for item in series]
@@ -337,8 +355,9 @@ class HeatmapTab(AnalysisTab):
     task_key = "heatmap"
 
     def prepare(self) -> Job:
-        lang, unit, tz = self.settings.language, self.settings.unit, self.settings.tz
+        lang, tz = self.settings.language, self.settings.tz
         series = self.anchored([self.current()])[0].series
+        unit = series.display_unit(self.settings.unit)
         return lambda: (heatmap_spec(series, unit, tz, lang), "")
 
 
@@ -354,10 +373,8 @@ class SpectrumTab(AnalysisTab):
         self.controls.addStretch(1)
 
     def prepare(self) -> Job:
-        lang, unit = self.settings.language, self.settings.unit
-        entries = self.workspace.visible()[:MAX_SERIES]
-        if not entries:
-            raise RadonlabError(tr("needs_series", lang))
+        lang = self.settings.language
+        entries, _, unit = self.same_quantity(self.workspace.visible()[:MAX_SERIES])
         series = [entry.series for entry in entries]
         longest = _duration(self.max_period.text())
 
@@ -386,8 +403,9 @@ class DecomposeTab(AnalysisTab):
         self.controls.addStretch(1)
 
     def prepare(self) -> Job:
-        lang, unit, tz = self.settings.language, self.settings.unit, self.settings.tz
+        lang, tz = self.settings.language, self.settings.tz
         series = self.anchored([self.current()])[0].series
+        unit = series.display_unit(self.settings.unit)
         period = _duration(self.period.text()) or 24.0
 
         def job() -> tuple[AnySpec, str]:
@@ -519,3 +537,69 @@ class DecayTab(AnalysisTab):
         self.start.setText(f"{low:.0f}")
         self.end.setText(f"{high:.0f}")
         self.mark_dirty()
+
+
+class CorrelationTab(AnalysisTab):
+    """Zusammenhang zweier Reihen oder Matrix aller sichtbaren (siehe
+    :mod:`radonlab.analysis.correlate`)."""
+
+    task_key = "correlation"
+
+    def build_controls(self) -> None:
+        self.first = self.add_control("series_a", QComboBox())
+        self.second = self.add_control("series_b", QComboBox())
+        self.level = self.add_control("corr_level", QComboBox())
+        self.max_lag = self.add_control("corr_max_lag", QLineEdit("48h"))
+        self.max_lag.setMaximumWidth(70)
+        self.matrix = QCheckBox()
+        self.matrix.toggled.connect(self.mark_dirty)
+        self.controls.addWidget(self.matrix)
+        self.controls.addStretch(1)
+        for signal in (self.workspace.entries_changed, self.workspace.entry_updated):
+            signal.connect(self._fill_series)
+
+    def translate_controls(self, lang: str) -> None:
+        _combo([(level, f"level_{level}") for level in ("deseasoned", "raw", "daily")], lang,
+               self.level)
+        self.matrix.setText(tr("corr_matrix", lang))
+        self._fill_series()
+
+    def _fill_series(self, *_args) -> None:
+        entries = [entry for entry in self.workspace.visible() if entry.series.anchor is not None]
+        for index, combo in enumerate((self.first, self.second)):
+            chosen = combo.currentData()
+            combo.blockSignals(True)
+            combo.clear()
+            for entry in entries:
+                combo.addItem(entry.name, entry.key)
+            position = combo.findData(chosen)
+            combo.setCurrentIndex(position if position >= 0 else min(index, combo.count() - 1))
+            combo.blockSignals(False)
+
+    def prepare(self) -> Job:
+        lang, tz = self.settings.language, self.settings.tz
+        level, max_lag = self.level.currentData(), _duration(self.max_lag.text()) or 48.0
+        entries = [entry for entry in self.workspace.visible() if entry.series.anchor is not None]
+        if len(entries) < 2:
+            raise RadonlabError(tr("corr_needs_two", lang))
+        if self.matrix.isChecked():
+            series = [entry.series for entry in entries[:MAX_SERIES]]
+
+            def matrix_job() -> tuple[AnySpec, str]:
+                names, values, p_values = correlation_matrix(series, level, tz)
+                return matrix_spec(names, values, p_values, level, lang), ""
+
+            return matrix_job
+        first = self.workspace.get(self.first.currentData()).series
+        second = self.workspace.get(self.second.currentData()).series
+        if first is second:
+            raise RadonlabError(tr("corr_needs_two", lang))
+        units = [item.display_unit(self.settings.unit) for item in (first, second)]
+
+        def job() -> tuple[AnySpec, str]:
+            result = correlate(first, second, level, max_lag, tz)
+            spec = correlation_spec(result, units[0], units[1], first.quantity, second.quantity,
+                                    lang)
+            return spec, "\n".join(describe_correlation(result, lang))
+
+        return job

@@ -18,6 +18,7 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 
+from radonlab.analysis.correlate import Correlation
 from radonlab.analysis.decompose import Decomposition
 from radonlab.analysis.fold import FoldResult
 from radonlab.analysis.periods import MIN_COVERAGE, PeriodMeans
@@ -25,6 +26,7 @@ from radonlab.analysis.spectrum import REFERENCE_PERIODS_H, Spectrum
 from radonlab.core.durations import format_hours
 from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import judge_p, tr
+from radonlab.core.quantities import RADON, axis_label, quantity
 from radonlab.core.series import DEFAULT_TZ, Flag, Series
 from radonlab.core.units import BQ_M3, convert
 from radonlab.physics.decay import DecayResult
@@ -205,7 +207,18 @@ class HeatmapSpec:
     tz: str = DEFAULT_TZ
 
 
-AnySpec = PlotSpec | PanelSpec | HeatmapSpec
+@dataclass
+class MatrixSpec:
+    """Quadratische Matrix von Korrelationen mit Beschriftung je Zelle."""
+
+    title: str
+    names: list[str]
+    values: np.ndarray
+    p_values: np.ndarray
+    colorbar_label: str = "r"
+
+
+AnySpec = PlotSpec | PanelSpec | HeatmapSpec | MatrixSpec
 
 
 def _plot_values(series: Series, unit: str) -> np.ndarray:
@@ -294,7 +307,7 @@ def timeseries_spec(
     spec = PlotSpec(
         title=series_list[0].name if single else tr("title", lang),
         xlabel=xlabel,
-        ylabel=f"{tr('axis_radon', lang)} [{unit}]",
+        ylabel=axis_label(series_list[0].quantity, unit, lang),
         x_kind="time" if is_time else "number",
         tz=tz,
     )
@@ -408,7 +421,7 @@ def profile_spec(
         spec = PlotSpec(
             title=title,
             xlabel=axis.label,
-            ylabel=f"{tr('axis_radon', lang)} [{unit}]",
+            ylabel=axis_label(first.quantity, unit, lang),
             x_kind="number",
             x_ticks=list(axis.ticks),
             x_limits=(float(axis.edges[0]), float(axis.edges[-1])),
@@ -497,7 +510,7 @@ def means_spec(
     spec = PlotSpec(
         title=title,
         xlabel=tr("axis_date", lang),
-        ylabel=f"{tr('axis_radon', lang)} [{unit}]",
+        ylabel=axis_label(tables[0].quantity, unit, lang),
         x_kind="time",
         references=_references(thresholds, unit),
         tz=tz,
@@ -551,7 +564,7 @@ def heatmap_spec(
         days=_utc_naive(utc_edges),
         column_edges=np.arange(25, dtype=float),
         xlabel=tr("axis_hour_of_day", lang),
-        colorbar_label=f"{tr('axis_radon', lang)} [{unit}]",
+        colorbar_label=axis_label(series.quantity, unit, lang),
         tz=tz,
     )
 
@@ -636,7 +649,7 @@ def decay_spec(series: Series, result: DecayResult, unit: str = BQ_M3, lang: str
     main = PlotSpec(
         title=series.name,
         xlabel="",
-        ylabel=f"{tr('axis_radon', lang)} [{unit}]",
+        ylabel=axis_label(series.quantity, unit, lang),
         x_kind="number",
         y_scale="log" if log else "linear",
         y_from_zero=not log,
@@ -672,3 +685,76 @@ def decay_spec(series: Series, result: DecayResult, unit: str = BQ_M3, lang: str
         panels=[main, residual],
         heights=(3, 1),
     )
+
+
+def stacked_timeseries_spec(series_list: list[Series], unit: str = BQ_M3, tz: str = DEFAULT_TZ,
+                            xaxis: str = "auto", thresholds: tuple[float, ...] = (),
+                            smooth_h: float | None = None, lang: str = "de", events=(),
+                            annotations=(), gaps=()) -> PlotSpec | PanelSpec:
+    """Zeitverlauf mehrerer Größen: je Größe ein Feld, alle mit derselben Zeitachse.
+
+    Radon steht oben. Zwei y-Achsen in einem Feld gibt es bewusst nicht: Deren freie Skalierung
+    kann jeden beliebigen Zusammenhang vortäuschen. Bei nur einer Größe entsteht ein einfaches
+    Diagramm wie bei :func:`timeseries_spec`.
+    """
+    order: list[str] = []
+    for series in series_list:
+        if series.quantity not in order:
+            order.append(series.quantity)
+    order.sort(key=lambda key: key != RADON)
+    if len(order) == 1:
+        own = series_list[0].display_unit(unit)
+        return timeseries_spec(series_list, own, tz, xaxis, thresholds if order[0] == RADON
+                               else (), smooth_h, lang, events, annotations, gaps)
+    panels = []
+    for index, key in enumerate(order):
+        group = [series for series in series_list if series.quantity == key]
+        panel = timeseries_spec(group, group[0].display_unit(unit), tz, xaxis,
+                                thresholds if key == RADON else (), smooth_h, lang, events,
+                                annotations if key == RADON else (), gaps)
+        panel.title = quantity(key).label(lang)
+        panel.y_from_zero = key == RADON
+        panel.legend = len(group) > 1
+        if index < len(order) - 1:
+            panel.xlabel = ""
+        panels.append(panel)
+    return PanelSpec(title=tr("title", lang), panels=panels, share_x=True)
+
+
+def correlation_spec(result: Correlation, unit_a: str, unit_b: str, quantity_a: str,
+                     quantity_b: str, lang: str = "de") -> PanelSpec:
+    """Streudiagramm mit Ausgleichsgerade und daneben die Korrelation je Versatz."""
+    level = tr(f"level_{result.level}", lang)
+    order = np.argsort(result.x)
+    scatter = PlotSpec(
+        title=f"r = {result.r:+.2f}  ·  ρ = {result.rho:+.2f}  ·  p = {result.p:.2g}",
+        xlabel=f"{result.a}: {axis_label(quantity_a, unit_a, lang)}",
+        ylabel=f"{result.b}: {axis_label(quantity_b, unit_b, lang)}",
+        x_kind="number", y_from_zero=False,
+        lines=[Line(result.x, result.y, result.b, 0, markers=True, width=0.0),
+               Line(result.x[order], result.slope * result.x[order] + result.intercept,
+                    tr("fit_curve", lang), 1, width=1.6)],
+    )
+    days = result.lag_step_h >= 24
+    lags = result.lags_h / (24.0 if days else 1.0)
+    best = result.best_lag_h / (24.0 if days else 1.0)
+    lag = PlotSpec(
+        title=tr("lag_title", lang),
+        xlabel=tr("lag_axis_d" if days else "lag_axis_h", lang),
+        ylabel="r",
+        x_kind="number", y_from_zero=False,
+        lines=[Line(lags, result.r_lags, "r", 0, markers=days)],
+        references=[ReferenceLine(0.0, "0")],
+        vertical_lines=[VerticalLine(best, f"{best:+g}")],
+    )
+    return PanelSpec(
+        title=f"{tr('title_correlation', lang)}: {result.a} ↔ {result.b} ({level})",
+        panels=[scatter, lag], columns=2, share_x=False,
+    )
+
+
+def matrix_spec(names: list[str], values: np.ndarray, p_values: np.ndarray, level: str,
+                lang: str = "de") -> MatrixSpec:
+    """Korrelationsmatrix; Zellen mit p < 0,05 bekommen ein Sternchen."""
+    return MatrixSpec(f"{tr('title_matrix', lang)} ({tr(f'level_{level}', lang)})", names,
+                      values, p_values)

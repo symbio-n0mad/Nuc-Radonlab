@@ -196,6 +196,7 @@ class FoldResult:
     axis: FoldAxis
     curves: list[FoldCurve]
     permutations: int
+    quantity: str = "radon"
 
     def bin_label(self, index: int) -> str:
         """Lesbarer Name eines Bins, etwa „Sa“ oder „14–15 h“."""
@@ -578,4 +579,4 @@ def fold(
                 p_value=p_value,
             )
         )
-    return FoldResult(series.name, spec, axis, curves, permutations)
+    return FoldResult(series.name, spec, axis, curves, permutations, series.quantity)

@@ -30,6 +30,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
+from radonlab.core.quantities import quantity
 from radonlab.core.series import Flag, Series
 
 DEFAULT_MIN_RUN = 6
@@ -99,10 +100,30 @@ def _is_rd200(series: Series) -> bool:
     return series.quantity == "radon" and model.startswith("RD200")
 
 
+def _mark_limits(series: Series) -> tuple[Series, list[SaturationRun]]:
+    """Markiert Werte auf den Grenzen des Messbereichs einer Größe."""
+    limits = quantity(series.quantity)
+    values = np.nan_to_num(series.values, nan=np.inf if limits.lower is not None else -np.inf)
+    at_limit = np.zeros(values.size, dtype=bool)
+    if limits.upper is not None:
+        at_limit |= np.nan_to_num(series.values, nan=-np.inf) >= limits.upper
+    if limits.lower is not None:
+        at_limit |= values <= limits.lower
+    runs = [SaturationRun(start, stop, float(series.values[start]))
+            for start, stop in _equal_runs(at_limit) if at_limit[start]]
+    flags = series.flags.copy()
+    flags[at_limit] |= np.uint8(Flag.SATURATED)
+    return replace(series, flags=flags), runs
+
+
 def mark_saturation(
     series: Series, min_run: int = DEFAULT_MIN_RUN, level: float | None = None
 ) -> tuple[Series, list[SaturationRun]]:
     """Setzt :attr:`Flag.SATURATED <radonlab.core.series.Flag.SATURATED>` in einer Kopie.
+
+    Andere Größen als Radon werden nur an den Grenzen ihres Messbereichs markiert (siehe
+    :mod:`radonlab.core.quantities`), etwa eine Feuchte von 100 %. Die Plateau-Regel gilt dort
+    nicht, denn eine gleichbleibende Temperatur ist keine Sättigung.
 
     Args:
         series: Messreihe.
@@ -112,6 +133,8 @@ def mark_saturation(
     Returns:
         Die Kopie der Messreihe und die gefundenen Abschnitte. Die Rohwerte bleiben gleich.
     """
+    if series.quantity != "radon":
+        return _mark_limits(series)
     if level is None and _is_rd200(series):
         level = RD200_LIMIT_BQ_M3
     runs = detect_saturation(series.values, min_run, level)

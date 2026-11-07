@@ -35,6 +35,9 @@ die Darstellung: Name, Farbe, Linienstärke, Linienart.
 ``Halbwertszeit``
    Abklingversuch der ausgewählten Reihe mit Fit, Fenster per Maus und Dichtigkeit, siehe
    :doc:`physik`.
+``Zusammenhang``
+   Korrelation zweier Reihen mit Zeitversatz oder Matrix aller sichtbaren, siehe
+   :doc:`sensoren`.
 ``Vergleich``
    Die Kennzahlen aller sichtbaren Reihen nebeneinander.
 

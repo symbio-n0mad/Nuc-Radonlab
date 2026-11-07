@@ -39,9 +39,10 @@ from radonlab.plotting import mpl
 from radonlab.plotting.spec import (
     MAX_SERIES,
     AnySpec,
+    PanelSpec,
     means_spec,
     profile_spec,
-    timeseries_spec,
+    stacked_timeseries_spec,
 )
 
 
@@ -93,6 +94,7 @@ def build_sections(report: ReportInput) -> list[Section]:
     lang, unit, tz = report.lang, report.unit, report.tz
     series = report.series[:MAX_SERIES]
     anchored = [item for item in series if item.anchor is not None]
+    radon_anchored = [item for item in anchored if item.quantity == "radon"]
     sections = []
 
     overview_rows = []
@@ -115,17 +117,19 @@ def build_sections(report: ReportInput) -> list[Section]:
 
     # Mit Uhrzeit: Datumsachse samt Tagebuch; sonst Messdauer ab Start.
     plotted = anchored if anchored else series
-    spec = timeseries_spec(plotted, unit, tz, "time" if anchored else "auto", report.thresholds,
-                           None, lang, report.events if anchored else (),
-                           report.annotations if anchored else (),
-                           report.gaps if anchored else ())
-    for line in spec.lines:
-        line.color = report.colors.get(line.label, line.color)
+    spec = stacked_timeseries_spec(plotted, unit, tz, "time" if anchored else "auto",
+                                   report.thresholds, None, lang,
+                                   report.events if anchored else (),
+                                   report.annotations if anchored else (),
+                                   report.gaps if anchored else ())
+    for panel in spec.panels if isinstance(spec, PanelSpec) else [spec]:
+        for line in panel.lines:
+            line.color = report.colors.get(line.label, line.color)
     sections.append(Section(tr("sec_series", lang), spec=spec))
 
     for position, key, minimum_h in (("day_of_week", "sec_weekly", 14 * 24),
                                      ("hour_of_day", "sec_daily", 2 * 24)):
-        usable = [item for item in anchored if item.duration_h >= minimum_h]
+        usable = [item for item in radon_anchored if item.duration_h >= minimum_h]
         if not usable:
             continue
         results = [fold(item, FoldSpec(position), tz, lang) for item in usable]
@@ -133,7 +137,7 @@ def build_sections(report: ReportInput) -> list[Section]:
         sections.append(Section(tr(key, lang), spec=profile_spec(results, unit=unit, lang=lang),
                                 lines=lines))
 
-    long_enough = [item for item in anchored if item.duration_h >= 45 * 24]
+    long_enough = [item for item in radon_anchored if item.duration_h >= 45 * 24]
     if long_enough:
         tables = [period_means(item, "month", tz, lang) for item in long_enough]
         sections.append(Section(tr("sec_months", lang),

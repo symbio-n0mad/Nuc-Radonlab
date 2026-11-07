@@ -197,8 +197,12 @@ class Series:
         return np.isfinite(self.values) & (self.flags == Flag.NONE)
 
     def values_in(self, unit: str) -> np.ndarray:
-        """Rohwerte in der Einheit ``unit``."""
+        """Rohwerte in der Einheit ``unit``; andere Größen als Radon bleiben unverändert."""
         return self.values if self.quantity != "radon" else convert(self.values, self.unit, unit)
+
+    def display_unit(self, radon_unit: str) -> str:
+        """Anzeigeeinheit: für Radon ``radon_unit``, sonst die eigene Einheit."""
+        return radon_unit if self.quantity == "radon" else self.unit
 
     def with_anchor(self, anchor: TimeAnchor | None, stamp_at: str | None = None) -> Series:
         """Kopie mit anderem Zeitanker und optional anderer Zeitstempel-Lage."""

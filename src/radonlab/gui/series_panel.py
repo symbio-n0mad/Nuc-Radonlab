@@ -98,6 +98,8 @@ class SeriesPanel(QWidget):
         lang = self.settings.language
         series = entry.series
         count = tr("values_count", lang, n=len(series))
+        if series.quantity != "radon":
+            count += f" · {series.unit or series.quantity}"
         if series.anchor is None:
             return f"{entry.name}\n{count}\n{tr('no_anchor', lang)}"
         local_start = series.start_time.tz_convert(self.settings.tz)

@@ -41,6 +41,8 @@ from PySide6.QtWidgets import (
 
 import radonlab
 from radonlab import __version__
+from radonlab.analysis.correlate import difference
+from radonlab.analysis.saturation import mark_saturation
 from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import tr
 from radonlab.core.units import BQ_M3, PCI_L, convert
@@ -48,6 +50,7 @@ from radonlab.gui import texts  # noqa: F401 - registriert die Texte der Oberfl�
 from radonlab.gui import theme as themes
 from radonlab.gui.analysis_tabs import (
     AnalysisTab,
+    CorrelationTab,
     DecayTab,
     DecomposeTab,
     HeatmapTab,
@@ -57,13 +60,17 @@ from radonlab.gui.analysis_tabs import (
 )
 from radonlab.gui.dialogs import AnchorDialog, StyleDialog
 from radonlab.gui.diary import DiaryPanel, EventDialog, NotesPanel
+from radonlab.gui.importer import ImportWizard, matching_profile, profiles_dir
 from radonlab.gui.plot_view import TimeSeriesView
+from radonlab.gui.sensors import DifferenceDialog, WeatherDialog
 from radonlab.gui.series_panel import SeriesPanel
 from radonlab.gui.settings import Settings, parse_thresholds
 from radonlab.gui.stats_panel import StatsPanel
 from radonlab.gui.worker import TaskRunner
 from radonlab.gui.workspace import Workspace
+from radonlab.io.dwd import Client as DwdClient
 from radonlab.io.export import write_series_csv
+from radonlab.io.loader import looks_like_table, read_text
 from radonlab.io.session import (
     SUFFIX,
     Annotation,
@@ -73,6 +80,7 @@ from radonlab.io.session import (
     save_session,
     write_events_csv,
 )
+from radonlab.io.table import read_table
 from radonlab.plotting import mpl
 from radonlab.plotting.mpl import LIGHT
 from radonlab.report import ReportInput, write_report
@@ -105,7 +113,8 @@ class MainWindow(QMainWindow):
     AUTOSAVE_MS = 120_000
 
     def __init__(self, settings: Settings, autosave_path: Path | None = None,
-                 ask_user: bool = True) -> None:
+                 ask_user: bool = True, profiles_folder: Path | None = None,
+                 dwd_client: DwdClient | None = None) -> None:
         super().__init__()
         self.settings = settings
         self.workspace = Workspace()
@@ -116,6 +125,8 @@ class MainWindow(QMainWindow):
         self.dirty = False
         self.ask_user = ask_user
         self.autosave_path = autosave_path or default_autosave_path()
+        self.profiles_folder = profiles_folder or profiles_dir()
+        self.dwd_client = dwd_client
         self.setAcceptDrops(True)
         self.resize(1400, 860)
 
@@ -130,7 +141,8 @@ class MainWindow(QMainWindow):
         self.series_stack.addWidget(self.plot_view)
         self.analysis_tabs: list[AnalysisTab] = [
             cls(self.workspace, settings, self.runner)
-            for cls in (ProfileTab, MeansTab, HeatmapTab, SpectrumTab, DecomposeTab, DecayTab)
+            for cls in (ProfileTab, MeansTab, HeatmapTab, SpectrumTab, DecomposeTab, DecayTab,
+                        CorrelationTab)
         ]
         self.compare_panel = StatsPanel(self.workspace, settings, self.runner)
         self.tabs = QTabWidget()
@@ -229,6 +241,8 @@ class MainWindow(QMainWindow):
         self.note_menu.addActions([self.act_note_edit, self.act_note_delete])
         self._note_index = -1
         self.act_open = self._action("act_open", self.open_files, QKeySequence.StandardKey.Open)
+        self.act_weather = self._action("act_weather", self.load_weather)
+        self.act_difference = self._action("act_difference", self.add_difference)
         self.act_export = self._action("act_export", self.export_plot, "Ctrl+E")
         self.act_quit = self._action("act_quit", self.close, QKeySequence.StandardKey.Quit)
         self.act_thresholds = self._action("act_thresholds", self.edit_thresholds)
@@ -281,6 +295,8 @@ class MainWindow(QMainWindow):
         self.menu_file.addActions([self.act_export, self.act_export_data, self.act_report])
         self.menu_file.addSeparator()
         self.menu_file.addAction(self.act_quit)
+        self.menu_data = bar.addMenu("")
+        self.menu_data.addActions([self.act_open, self.act_weather, self.act_difference])
         self.menu_view = bar.addMenu("")
         self.submenus = {}
         for setting in ("unit", "theme", "language"):
@@ -351,6 +367,7 @@ class MainWindow(QMainWindow):
         self.menu_file.setTitle(tr("menu_file", lang))
         self.menu_view.setTitle(tr("menu_view", lang))
         self.menu_help.setTitle(tr("menu_help", lang))
+        self.menu_data.setTitle(tr("menu_data", lang))
         for setting, key in (("unit", "menu_unit"), ("theme", "menu_theme"),
                              ("language", "menu_language")):
             self.submenus[setting].setTitle(tr(key, lang))
@@ -364,7 +381,7 @@ class MainWindow(QMainWindow):
         self._update_title()
         for index, key in enumerate(("tab_series", "tab_profile", "tab_means", "tab_heatmap",
                                      "tab_spectrum", "tab_decompose", "tab_decay",
-                                     "tab_compare")):
+                                     "tab_correlation", "tab_compare")):
             self.tabs.setTabText(index, tr(key, lang))
         self.drop_hint.setText(tr("drop_hint", lang))
         self.xmode_label.setText(f" {tr('xmode', lang)} ")
@@ -429,8 +446,15 @@ class MainWindow(QMainWindow):
             paths = [path for path in paths if not path.endswith(SUFFIX)]
         if not paths:
             return
+        tables = [path for path in paths if looks_like_table(path)]
+        paths = [path for path in paths if path not in tables]
         added, errors = self.workspace.load_files(paths, self.settings.tz)
-        self.settings.set("last_dir", str(Path(paths[-1]).parent))
+        for path in tables:
+            try:
+                added.extend(self.import_table(Path(path)))
+            except RadonlabError as error:
+                errors.append(str(error))
+        self.settings.set("last_dir", str(Path((paths or tables)[-1]).parent))
         self.statusBar().showMessage(tr("loaded", self.settings.language, n=len(added)), 5000)
         if added:
             self.plot_view.refresh()
@@ -440,6 +464,64 @@ class MainWindow(QMainWindow):
                                          tr("load_errors", self.settings.language),
                                          "\n\n".join(errors), parent=self)
             self.error_box.open()
+
+    def import_table(self, path: Path) -> list:
+        """Liest eine Sensortabelle: mit passendem Profil direkt, sonst über den Assistenten."""
+        text = read_text(path)
+        profile = matching_profile(text, self.profiles_folder)
+        if profile is not None and (profile.time_column is not None or not self.ask_user):
+            series_list = read_table(text, profile, path.stem)
+        elif self.ask_user:
+            wizard = ImportWizard(path, self.settings.tz, self.settings.language,
+                                  self.profiles_folder, self)
+            if profile is not None:
+                wizard.profile_name.setText(profile.name)
+            if wizard.exec() != QDialog.DialogCode.Accepted:
+                return []
+            series_list = wizard.result_series()
+        else:
+            raise RadonlabError(f"{path.name}: {tr('import_needs_wizard', self.settings.language)}")
+        added = []
+        for series in series_list:
+            series.source = path
+            added.append(self.workspace.add_series(mark_saturation(series)[0]))
+        return added
+
+    def load_weather(self) -> None:
+        """Wetterdaten vom DWD laden (Dialog, Download im Hintergrund)."""
+        lang = self.settings.language
+        dialog = WeatherDialog(self.workspace, self.runner, self.settings.tz, lang,
+                               self.dwd_client, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        station, parameters, start, end = dialog.request()
+        client = dialog.client
+        self.statusBar().showMessage(tr("weather_loading", lang))
+        self.runner.submit(
+            "dwd-series", lambda: client.series(station, parameters, start, end),
+            self._weather_loaded,
+            lambda error: QMessageBox.warning(self, tr("weather_title", lang), error),
+        )
+
+    def _weather_loaded(self, series_list) -> None:
+        for series in series_list:
+            self.workspace.add_series(mark_saturation(series)[0])
+        self.statusBar().showMessage(tr("loaded", self.settings.language, n=len(series_list)),
+                                     5000)
+        self.plot_view.refresh()
+        self.plot_view.fit()
+
+    def add_difference(self) -> None:
+        """Neue Reihe A − B, etwa Temperatur innen minus außen."""
+        lang = self.settings.language
+        dialog = DifferenceDialog(self.workspace, lang, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        first, second = (self.workspace.get(key).series for key in dialog.keys())
+        try:
+            self.workspace.add_series(difference(first, second))
+        except RadonlabError as error:
+            QMessageBox.warning(self, tr("difference_title", lang), str(error))
 
     def open_files(self) -> None:
         paths, _ = QFileDialog.getOpenFileNames(self, tr("act_open", self.settings.language),

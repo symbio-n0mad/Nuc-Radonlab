@@ -7,6 +7,9 @@ Code-Referenz
 .. automodule:: radonlab.core.units
    :members:
 
+.. automodule:: radonlab.core.quantities
+   :members:
+
 .. automodule:: radonlab.core.errors
    :members:
 
@@ -20,6 +23,12 @@ Code-Referenz
    :members:
 
 .. automodule:: radonlab.io.session
+   :members:
+
+.. automodule:: radonlab.io.table
+   :members:
+
+.. automodule:: radonlab.io.dwd
    :members:
 
 .. automodule:: radonlab.io.export
@@ -44,6 +53,9 @@ Code-Referenz
    :members:
 
 .. automodule:: radonlab.analysis.decompose
+   :members:
+
+.. automodule:: radonlab.analysis.correlate
    :members:
 
 .. automodule:: radonlab.core.durations
@@ -95,4 +107,10 @@ Oberfläche
    :members:
 
 .. automodule:: radonlab.gui.diary
+   :members:
+
+.. automodule:: radonlab.gui.importer
+   :members:
+
+.. automodule:: radonlab.gui.sensors
    :members:

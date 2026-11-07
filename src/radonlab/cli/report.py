@@ -7,6 +7,7 @@ import math
 import pandas as pd
 
 from radonlab.analysis.stats import Summary
+from radonlab.core.durations import format_hours
 from radonlab.core.i18n import judge_p, tr
 from radonlab.core.units import BQ_M3, convert
 
@@ -52,12 +53,17 @@ def summary_rows(summary: Summary, unit: str, tz: str, lang: str) -> list[tuple[
         annual = conc(summary.annual_mean)
     else:
         annual = f"– ({tr('annual_missing', lang, months=summary.annual_months)})"
+    radon_unit = unit
+    radon = summary.quantity == "radon"
+    if not radon:
+        unit = summary.unit  # andere Größen behalten ihre Einheit
     exposure = convert(summary.exposure_bq_h_m3, BQ_M3, unit)
+    radon_digits = 1 if radon_unit == BQ_M3 else 2
     rows = [
         (tr("start", lang), _time(summary.start, None, tz)),
         (tr("end", lang), _time(summary.end, None, tz)),
         (tr("duration", lang), format_duration(summary.duration_h)),
-        (tr("step", lang), f"{summary.step_h:g} h"),
+        (tr("step", lang), format_hours(summary.step_h)),
         (tr("n_total", lang), str(summary.n_total)),
         (tr("n_valid", lang), str(summary.n_valid)),
         (tr("coverage", lang), f"{summary.coverage:.1%}"),
@@ -82,10 +88,12 @@ def summary_rows(summary: Summary, unit: str, tz: str, lang: str) -> list[tuple[
         (tr("max_rise_at", lang), _time(summary.max_rise_at, summary.max_rise_at_h, tz)),
         (f"{tr('max_fall', lang)} ({summary.slope_window_h:g} h)", slope(summary.max_fall_per_h)),
         (tr("max_fall_at", lang), _time(summary.max_fall_at, summary.max_fall_at_h, tz)),
-        (tr("exposure", lang), f"{exposure:.0f} {unit}·h"),
+        (tr("exposure", lang), f"{exposure:.0f} {unit}·h" if radon else "–"),
     ]
     for limit, share in summary.above.items():
-        rows.append((f"{tr('above', lang)} {conc(limit)}", f"{share:.1%}"))
+        label = f"{convert(limit, BQ_M3, radon_unit):.{radon_digits}f} {radon_unit}"
+        rows.append((f"{tr('above', lang)} {label}",
+                     f"{share:.1%}" if math.isfinite(share) else "–"))
     rows += [
         (tr("sigma", lang), conc(summary.counting_sigma_at_mean)),
         (tr("decorrelation", lang), f"{_number(summary.decorrelation_h)} h"),

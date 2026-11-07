@@ -1,0 +1,238 @@
+r"""Wetterdaten des Deutschen Wetterdienstes (DWD) laden.
+
+Der DWD stellt Stundenwerte seiner Stationen frei zur Verfügung (Climate Data Center, Open Data):
+``https://opendata.dwd.de/climate_environment/CDC/observations_germany/climate/hourly/``.
+radonlab lädt daraus Temperatur, Feuchte, Luftdruck, Wind und Niederschlag als gewöhnliche
+Messreihen, die sich wie Sensordaten mit Radon vergleichen lassen.
+
+Ablauf
+------
+
+1. **Station wählen:** nach Kennung, Name oder als nächstgelegene Station zu einer Position, die
+   im gesuchten Zeitraum gemessen hat (:func:`find_stations`, :func:`nearest_stations`).
+2. **Dateien finden:** Je Messgröße gibt es eine Datei „recent“ (etwa die letzten 18 Monate) und
+   eine Datei „historical“ (ältere Jahre). Beide werden geladen und zusammengeführt.
+3. **Lesen:** Spalte ``MESS_DATUM`` ist die Stunde in UTC (``JJJJMMTTHH``), ``-999`` steht für
+   fehlende Werte. Die Werte sind Momentaufnahmen zur vollen Stunde.
+
+Downloads werden im Zwischenspeicher abgelegt (Standard ``~/.cache/radonlab/dwd``); „recent“-
+Dateien werden nach einem Tag erneuert.
+
+Messgrößen
+----------
+
+* ``temperature``: Lufttemperatur in °C (Produkt air_temperature, Spalte TT_TU)
+* ``humidity``: relative Feuchte in % (air_temperature, RF_TU)
+* ``pressure``: Luftdruck auf Stationshöhe in hPa (pressure, P0)
+* ``pressure_msl``: Luftdruck auf Meereshöhe reduziert in hPa (pressure, P)
+* ``wind_speed``: Windgeschwindigkeit in m/s (wind, F)
+* ``precipitation``: Niederschlag je Stunde in mm (precipitation, R1)
+
+Für den Einfluss auf ein Gebäude zählt der Druck auf Stationshöhe (``pressure``), nicht der auf
+Meereshöhe umgerechnete.
+"""
+
+from __future__ import annotations
+
+import io
+import math
+import re
+import time
+import urllib.request
+import zipfile
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from radonlab import __version__
+from radonlab.core.errors import RadonlabError
+from radonlab.core.series import Series, TimeAnchor
+
+BASE_URL = ("https://opendata.dwd.de/climate_environment/CDC/observations_germany/climate/"
+            "hourly/")
+USER_AGENT = f"radonlab/{__version__}"
+RECENT_MAX_AGE_S = 86400
+
+#: Schlüssel → (Verzeichnis, Kürzel im Dateinamen, Spalte, Größe, Einheit, Anzeigename)
+PARAMETERS = {
+    "temperature": ("air_temperature", "TU", "TT_TU", "temperature", "°C", "Temperatur"),
+    "humidity": ("air_temperature", "TU", "RF_TU", "humidity", "%", "Feuchte"),
+    "pressure": ("pressure", "P0", "P0", "pressure", "hPa", "Luftdruck"),
+    "pressure_msl": ("pressure", "P0", "P", "pressure", "hPa", "Luftdruck NN"),
+    "wind_speed": ("wind", "FF", "F", "wind_speed", "m/s", "Wind"),
+    "precipitation": ("precipitation", "RR", "R1", "precipitation", "mm", "Niederschlag"),
+}
+
+Fetch = Callable[[str], bytes]
+
+
+@dataclass
+class Station:
+    """Eine DWD-Station mit Messzeitraum (Tage, Ortszeit egal)."""
+
+    id: str
+    name: str
+    state: str
+    lat: float
+    lon: float
+    height: float
+    start: pd.Timestamp
+    end: pd.Timestamp
+
+    def distance_km(self, lat: float, lon: float) -> float:
+        """Entfernung über die Erdoberfläche (Haversine, Erdradius 6371 km)."""
+        phi1, phi2 = math.radians(lat), math.radians(self.lat)
+        dphi, dlambda = phi2 - phi1, math.radians(self.lon - lon)
+        h = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
+        return 2 * 6371 * math.asin(math.sqrt(h))
+
+
+def default_cache() -> Path:
+    return Path.home() / ".cache" / "radonlab" / "dwd"
+
+
+def http_fetch(url: str) -> bytes:
+    """Lädt eine Adresse. Gesendet wird nur die Anfrage mit dem Programmnamen."""
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 - feste Quelle
+            return response.read()
+    except OSError as error:
+        raise RadonlabError(f"DWD nicht erreichbar ({error}).") from None
+
+
+class Client:
+    """Zugang zu den DWD-Daten mit Zwischenspeicher.
+
+    Args:
+        cache: Ordner für Downloads.
+        fetch: Funktion Adresse → Bytes; austauschbar für Tests.
+    """
+
+    def __init__(self, cache: Path | None = None, fetch: Fetch = http_fetch) -> None:
+        self.cache = cache or default_cache()
+        self.fetch = fetch
+
+    def _cached(self, url: str, max_age_s: float | None = None) -> bytes:
+        path = self.cache / url.removeprefix(BASE_URL).replace("/", "_")
+        if path.exists() and (max_age_s is None or time.time() - path.stat().st_mtime < max_age_s):
+            return path.read_bytes()
+        data = self.fetch(url)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return data
+
+    def stations(self, parameter: str = "temperature") -> list[Station]:
+        """Alle Stationen, die die Messgröße liefern oder geliefert haben."""
+        folder, code = PARAMETERS[parameter][:2]
+        url = f"{BASE_URL}{folder}/recent/{code}_Stundenwerte_Beschreibung_Stationen.txt"
+        return parse_stations(self._cached(url, RECENT_MAX_AGE_S).decode("latin-1"))
+
+    def _files(self, folder: str, period: str) -> list[str]:
+        listing = self._cached(f"{BASE_URL}{folder}/{period}/", RECENT_MAX_AGE_S)
+        return re.findall(r'href="([^"]+\.zip)"', listing.decode("latin-1"))
+
+    def _product(self, parameter: str, station: str) -> pd.DataFrame:
+        folder, code = PARAMETERS[parameter][:2]
+        frames = []
+        for period in ("historical", "recent"):
+            for name in self._files(folder, period):
+                if f"_{code}_{station}_" in name:
+                    max_age = RECENT_MAX_AGE_S if period == "recent" else None
+                    data = self._cached(f"{BASE_URL}{folder}/{period}/{name}", max_age)
+                    frames.append(parse_product(data))
+        if not frames:
+            raise RadonlabError(f"Station {station}: keine Daten für {parameter}.")
+        frame = pd.concat(frames).sort_index()
+        return frame[~frame.index.duplicated(keep="last")]
+
+    def series(self, station: Station, parameters: list[str], start: pd.Timestamp,
+               end: pd.Timestamp) -> list[Series]:
+        """Stundenreihen einer Station für einen Zeitraum (mit einem Tag Rand).
+
+        Raises:
+            RadonlabError: Unbekannte Messgröße, keine Daten oder DWD nicht erreichbar.
+        """
+        result = []
+        low = start.tz_convert("UTC") - pd.Timedelta(days=1)
+        high = end.tz_convert("UTC") + pd.Timedelta(days=1)
+        products: dict[tuple[str, str], pd.DataFrame] = {}
+        for parameter in parameters:
+            if parameter not in PARAMETERS:
+                raise RadonlabError(f"Unbekannte Messgröße: {parameter}")
+            folder, _, column, kind, unit, label = PARAMETERS[parameter]
+            key = (folder, station.id)
+            if key not in products:
+                products[key] = self._product(parameter, station.id)
+            frame = products[key]
+            values = frame.loc[(frame.index >= low) & (frame.index <= high), column]
+            if values.dropna().empty:
+                raise RadonlabError(f"{station.name}: keine {label}-Werte im Zeitraum.")
+            grid = pd.date_range(values.index[0], values.index[-1], freq="h")
+            values = values.reindex(grid)
+            result.append(Series(
+                f"DWD {station.name} {label}", values.to_numpy(dtype=float), 3600.0,
+                quantity=kind, unit=unit, anchor=TimeAnchor("start", grid[0]),
+                stamp_at="interval_start",
+                metadata={"format": "dwd", "station": station.id, "station_name": station.name,
+                          "lat": station.lat, "lon": station.lon, "height": station.height,
+                          "parameter": parameter, "source": "DWD Climate Data Center"},
+            ))
+        return result
+
+
+_STATION_LINE = re.compile(
+    r"^(\d{5})\s+(\d{8})\s+(\d{8})\s+(-?\d+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(.+?)\s{2,}(\S.*?)\s{2,}"
+)
+
+
+def parse_stations(text: str) -> list[Station]:
+    """Liest die Stationsbeschreibung des DWD (feste Spalten, Latin-1)."""
+    stations = []
+    for line in text.splitlines():
+        match = _STATION_LINE.match(line)
+        if match:
+            stations.append(Station(
+                id=match[1], name=match[7].strip(), state=match[8].strip(),
+                lat=float(match[5]), lon=float(match[6]), height=float(match[4]),
+                start=pd.Timestamp(match[2], tz="UTC"), end=pd.Timestamp(match[3], tz="UTC"),
+            ))
+    return stations
+
+
+def parse_product(data: bytes) -> pd.DataFrame:
+    """Liest die ``produkt_*.txt`` aus einem DWD-ZIP: Zeitindex UTC, -999 als NaN."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            name = next(item for item in archive.namelist() if item.startswith("produkt"))
+            text = archive.read(name).decode("latin-1")
+    except (zipfile.BadZipFile, StopIteration):
+        raise RadonlabError("DWD-Datei nicht lesbar.") from None
+    frame = pd.read_csv(io.StringIO(text), sep=";", skipinitialspace=True)
+    frame.columns = [column.strip() for column in frame.columns]
+    frame.index = pd.to_datetime(frame["MESS_DATUM"].astype(str), format="%Y%m%d%H", utc=True)
+    frame = frame.drop(columns=[column for column in ("STATIONS_ID", "MESS_DATUM", "eor")
+                                if column in frame])
+    return frame.apply(pd.to_numeric, errors="coerce").replace(-999, np.nan)
+
+
+def find_stations(stations: list[Station], query: str) -> list[Station]:
+    """Stationen nach Kennung (auch ohne führende Nullen) oder Namensteil."""
+    query = query.strip()
+    if query.isdigit():
+        return [station for station in stations if station.id == query.zfill(5)]
+    return [station for station in stations if query.lower() in station.name.lower()]
+
+
+def nearest_stations(stations: list[Station], lat: float, lon: float, start: pd.Timestamp,
+                     end: pd.Timestamp, count: int = 5) -> list[tuple[Station, float]]:
+    """Die nächsten Stationen, die den ganzen Zeitraum abdecken, mit Entfernung in km."""
+    covering = [station for station in stations
+                if station.start <= start.tz_convert("UTC") and station.end >= end.tz_convert("UTC")
+                - pd.Timedelta(days=1)]
+    ranked = sorted(((station, station.distance_km(lat, lon)) for station in covering),
+                    key=lambda item: item[1])
+    return ranked[:count]

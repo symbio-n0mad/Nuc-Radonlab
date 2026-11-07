@@ -2,7 +2,7 @@
 
 Arbeitstitel `radonlab`. Der Name `radoneye` ist schon durch das Bluetooth-Modul belegt.
 
-Stand: 2026-11-07. E0 bis E4 sind fertig, aus E6 der Abklingversuch mit Dichtigkeit. Als Nächstes folgt E5.
+Stand: 2026-11-07. E0 bis E5 sind fertig, aus E6 der Abklingversuch mit Dichtigkeit. Als Nächstes folgen der Rest von E6 und E7.
 
 ## 1. Was die Sichtung ergeben hat
 
@@ -357,7 +357,15 @@ und Daten, Bericht als PDF/HTML. Dazu das **Ereignis-Tagebuch** (Fenster auf, He
 Urlaub): Einträge erscheinen im Plot und stehen in der Faltung als Gruppierung bereit.
 **Fertig, wenn** eine gespeicherte Sitzung exakt so wieder geöffnet wird, wie sie war.
 
-### E5: Weitere Sensoren
+### E5: Weitere Sensoren (erledigt)
+
+Umgesetzt mit einer bewussten Abweichung: statt mehrerer y-Achsen gestapelte Felder mit gemeinsamer
+Zeitachse; eine zweite y-Achse kann durch freie Skalierung Zusammenhänge vortäuschen. Dazu: Größen-
+Register mit Messbereichsgrenzen (Feuchte 100 % wird markiert), Import-Assistent und speicherbare
+Sensorprofile, Korrelation auf drei Ebenen (roh, ohne Tagesgang, Tagesmittel) mit effektiver
+Stichprobengröße und Zeitversatz, Korrelationsmatrix, Differenzreihen, DWD-Stundenwerte mit
+Zwischenspeicher, eigene CSV-Exporte wieder einlesbar.
+
 - CSV-Assistent: Spalten zuordnen, beliebige Abtastraten, Kennung als Sensor-Typ speicherbar
 - Mehrere y-Achsen, gemeinsame Zeitachse, Mittelung aufs Radonraster
 - Korrelation mit Verzögerung (Lag), Streudiagramm, Korrelationsmatrix

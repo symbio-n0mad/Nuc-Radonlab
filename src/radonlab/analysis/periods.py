@@ -41,6 +41,7 @@ class PeriodMeans:
     median: np.ndarray
     n: np.ndarray
     coverage: np.ndarray
+    quantity: str = "radon"
 
 
 @dataclass
@@ -112,6 +113,7 @@ def period_means(
         median=table["median"].to_numpy(),
         n=count,
         coverage=np.minimum(1.0, count / possible),
+        quantity=series.quantity,
     )
 
 

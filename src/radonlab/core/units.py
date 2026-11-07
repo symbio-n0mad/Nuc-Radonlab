@@ -25,6 +25,11 @@ _ALIASES = {
 }
 
 
+def display_unit(quantity: str, radon_unit: str, own_unit: str) -> str:
+    """Anzeigeeinheit einer Reihe: für Radon die gewählte, sonst die eigene."""
+    return radon_unit if quantity == "radon" else own_unit
+
+
 def normalize_unit(text: str) -> str:
     """Wandelt eine Einheit in ihre Standardschreibweise um, z. B. ``Bq/m3`` in ``Bq/m³``."""
     try:
@@ -36,6 +41,10 @@ def normalize_unit(text: str) -> str:
 def convert(values, source: str, target: str):
     """Rechnet Radonwerte von Einheit ``source`` in Einheit ``target`` um.
 
+    Ist eine der Einheiten keine Radoneinheit (etwa °C), bleiben die Werte unverändert. So
+    können Auswertungen für Radon auch Temperatur oder Feuchte zeigen: Sie bekommen deren eigene
+    Einheit als Anzeigeeinheit, und nichts wird umgerechnet.
+
     Args:
         values: Einzelwert oder Array.
         source: Ausgangseinheit.
@@ -44,7 +53,12 @@ def convert(values, source: str, target: str):
     Returns:
         Umgerechnete Werte; bei gleicher Einheit unverändert.
     """
-    source, target = normalize_unit(source), normalize_unit(target)
+    if source == target:
+        return values
+    try:
+        source, target = normalize_unit(source), normalize_unit(target)
+    except FormatError:
+        return values
     if source == target:
         return values
     factor = BQ_M3_PER_PCI_L if source == PCI_L else 1.0 / BQ_M3_PER_PCI_L

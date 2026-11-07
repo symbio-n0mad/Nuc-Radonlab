@@ -199,3 +199,44 @@ def test_profile_by_diary_from_csv(data_dir, tmp_path, capsys):
             "--group", "event", "--permutations", "0", "-o", str(tmp_path / "e.png")]
     assert main(args) == 0
     assert "Experiment" in capsys.readouterr().out
+
+
+def test_sensor_table_and_correlate(data_dir, tmp_path, capsys):
+    from radonlab.core.series import Series as S
+    from radonlab.core.series import TimeAnchor
+    from radonlab.io.export import write_series_csv
+
+    radon = load_office(data_dir)
+    hours = np.arange(len(radon))
+    outside = S("aussen", 10 + 5 * np.sin(hours / 30), 3600.0, quantity="temperature",
+                unit="°C", anchor=TimeAnchor("start", radon.start_time),
+                stamp_at="interval_start")
+    other = write_series_csv(outside, tmp_path / "aussen.csv")
+    table = tmp_path / "logger.txt"
+    table.write_text("#Temp-C Feucht-%\n" + "\n".join(f"2{i % 10}.0 {50 + i % 30}"
+                                                      for i in range(600)))
+    assert main(["info", str(table), "--interval", "1min", "-b", "2025-03-01 00:00"]) == 0
+    assert "Relative Feuchte" not in capsys.readouterr().err
+    target = tmp_path / "c.png"
+    assert main(["correlate", str(data_dir / "messwerte_buero.txt"), str(other), "-o",
+                 str(target)]) == 0
+    output = capsys.readouterr().out
+    assert "ohne Tagesgang" in output and "Tagesmittel" in output and target.exists()
+    assert main(["correlate", str(data_dir / "messwerte_buero.txt"), str(other), str(other),
+                 "-o", str(tmp_path / "m.png")]) == 0
+
+
+def test_dwd_option_uses_client(data_dir, tmp_path, monkeypatch, capsys):
+    from test_sensors import FakeDwd
+
+    from radonlab.io import dwd
+
+    monkeypatch.setattr("radonlab.cli.main.DwdClient",
+                        lambda: dwd.Client(tmp_path / "cache", FakeDwd()))
+    path = tmp_path / "kurz.txt"
+    path.write_text("Unit: Bq/m3\nTime step: 1hour\n" + "".join(f"{i + 1}) {100 + i}\n"
+                                                                 for i in range(5)))
+    code = main(["info", str(path), "-e", "2025-01-01 06:00", "--dwd", "1443",
+                 "--dwd-params", "temperature"])
+    assert code == 0
+    assert "DWD Freiburg Temperatur" in capsys.readouterr().out

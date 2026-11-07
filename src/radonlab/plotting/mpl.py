@@ -17,6 +17,7 @@ from radonlab.plotting.spec import (
     SERIES_COLORS_DARK,
     AnySpec,
     HeatmapSpec,
+    MatrixSpec,
     PanelSpec,
     PlotSpec,
 )
@@ -348,7 +349,14 @@ def _draw_panels(spec: PanelSpec, figure: Figure, theme: Theme) -> None:
         if panel.legend:
             axes.legend(loc="upper right", frameon=False, fontsize=8, labelcolor=theme.muted)
         if not polar:
-            axes.label_outer()
+            # Nur gemeinsame Achsen zusammenfassen; getrennte Achsen behalten ihre Beschriftung.
+            position = axes.get_subplotspec()
+            if spec.share_x and not position.is_last_row():
+                axes.tick_params(labelbottom=False)
+                axes.set_xlabel("")
+            if spec.share_y and not position.is_first_col():
+                axes.tick_params(labelleft=False)
+                axes.set_ylabel("")
     for axes in list(grid.flat)[len(spec.panels):]:
         axes.set_visible(False)
     _finish(figure, spec.title, spec.note, theme)
@@ -380,12 +388,51 @@ def _draw_heatmap(spec: HeatmapSpec, figure: Figure, theme: Theme) -> None:
     _finish(figure, spec.title, "", theme)
 
 
+def _diverging(theme: Theme) -> LinearSegmentedColormap:
+    """Zwei Farbtöne mit neutralem Grau in der Mitte: negativ blau, positiv orange."""
+    return LinearSegmentedColormap.from_list(
+        "radonlab_diverging", [theme.series[0], theme.missing, theme.series[1]])
+
+
+def _draw_matrix(spec: MatrixSpec, figure: Figure, theme: Theme) -> None:
+    axes = figure.add_subplot()
+    count = len(spec.names)
+    shown = np.array(spec.values, dtype=float)
+    shown[np.eye(count, dtype=bool)] = np.nan  # Diagonale neutral: jede Reihe mit sich selbst
+    image = axes.imshow(np.ma.masked_invalid(shown),
+                        cmap=_diverging(theme).with_extremes(bad=theme.grid), vmin=-1, vmax=1)
+    axes.set_xticks(range(count), spec.names, rotation=30, ha="right")
+    axes.set_yticks(range(count), spec.names)
+    for row in range(count):
+        for column in range(count):
+            value = spec.values[row, column]
+            if row == column or not np.isfinite(value):
+                continue
+            star = "*" if row != column and spec.p_values[row, column] < 0.05 else ""
+            color = theme.surface if abs(value) > 0.6 else theme.text
+            axes.text(column, row, f"{value:+.2f}{star}", ha="center", va="center",
+                      color=color, fontsize=9)
+    axes.tick_params(colors=theme.muted, length=0, labelsize=8)
+    for side in axes.spines.values():
+        side.set_visible(False)
+    colorbar = figure.colorbar(image, ax=axes, fraction=0.04, pad=0.02)
+    colorbar.set_label(spec.colorbar_label, color=theme.muted)
+    colorbar.outline.set_visible(False)
+    colorbar.ax.tick_params(colors=theme.muted, labelsize=8)
+    _finish(figure, spec.title, "* p < 0,05", theme)
+
+
 def figure_size(spec: AnySpec) -> tuple[float, float]:
     """Passende Bildgröße in Zoll."""
+    if isinstance(spec, MatrixSpec):
+        side = float(np.clip(2.5 + 0.9 * len(spec.names), 5, 11))
+        return side + 1.5, side
     if isinstance(spec, HeatmapSpec):
         return 10.0, float(np.clip(3 + len(spec.values) / 30, 5, 12))
     if isinstance(spec, PanelSpec):
         rows = int(np.ceil(len(spec.panels) / spec.columns))
+        if spec.columns == 2 and not spec.panels[0].polar:
+            return 11.0, 1.2 + 4.2 * rows
         per_row = 3.4 if spec.panels[0].polar else 2.3
         return (12.0 if spec.columns > 2 else 10.0), 1.0 + per_row * rows
     if spec.polar:
@@ -398,7 +445,9 @@ def draw(spec: AnySpec, figure: Figure, theme: Theme = LIGHT) -> None:
     engine = figure.get_layout_engine()
     if engine is not None and hasattr(engine, "set"):
         engine.set(rect=(0, 0, 1, 1))  # Platz für eine Fußnote vom letzten Mal freigeben
-    if isinstance(spec, HeatmapSpec):
+    if isinstance(spec, MatrixSpec):
+        _draw_matrix(spec, figure, theme)
+    elif isinstance(spec, HeatmapSpec):
         _draw_heatmap(spec, figure, theme)
     elif isinstance(spec, PanelSpec):
         _draw_panels(spec, figure, theme)

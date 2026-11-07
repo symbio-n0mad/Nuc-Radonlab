@@ -77,6 +77,8 @@ class Summary:
     daily_p: float | None = None
     weekly_span: float | None = None
     weekly_p: float | None = None
+    quantity: str = "radon"
+    unit: str = "Bq/m³"
 
     def to_dict(self) -> dict:
         """Wörterbuch für die JSON-Ausgabe; Zeitpunkte als ISO-Text."""
@@ -269,7 +271,8 @@ def summarize(
 
     rise_at, rise_at_h = slope_time(rise)
     fall_at, fall_at_h = slope_time(fall)
-    annual = annual_mean_estimate(series, tz)
+    radon = series.quantity == "radon"
+    annual = annual_mean_estimate(series, tz) if radon else None
     daily_span, daily_p = pattern_strength(series, "hour_of_day", tz, min_days=2)
     weekly_span, weekly_p = pattern_strength(series, "day_of_week", tz, min_days=14)
 
@@ -310,18 +313,22 @@ def summarize(
         max_fall_per_h=fall[0] if fall else None,
         max_fall_at=fall_at,
         max_fall_at_h=fall_at_h,
-        exposure_bq_h_m3=float(data.sum() * series.step_h),
-        above={limit: float((data > limit).mean()) for limit in thresholds},
-        counting_sigma_at_mean=float(counting_sigma(mean, series.step_h, sensitivity)),
+        exposure_bq_h_m3=float(data.sum() * series.step_h) if radon else float("nan"),
+        above={limit: float((data > limit).mean()) if radon else float("nan")
+               for limit in thresholds},
+        counting_sigma_at_mean=(float(counting_sigma(mean, series.step_h, sensitivity))
+                                if radon else float("nan")),
         decorrelation_h=decorrelation_time_h(
             np.where(valid, series.values, np.nan), series.step_h
         ),
         night_day_ratio=night_day,
         weekend_weekday_ratio=weekend_weekday,
-        annual_mean=annual.value,
-        annual_months=annual.months,
+        annual_mean=annual.value if annual else None,
+        annual_months=annual.months if annual else 0,
         daily_span=daily_span,
         daily_p=daily_p,
         weekly_span=weekly_span,
         weekly_p=weekly_p,
+        quantity=series.quantity,
+        unit=series.unit,
     )

@@ -6,7 +6,9 @@ import pytest
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
+import pandas as pd  # noqa: E402
 from PySide6.QtCore import QSettings  # noqa: E402
+from PySide6.QtWidgets import QDialog  # noqa: E402
 
 from radonlab.core.series import Flag, TimeAnchor, localize  # noqa: E402
 from radonlab.gui.dialogs import AnchorDialog, StyleDialog  # noqa: E402
@@ -23,8 +25,9 @@ def settings(tmp_path):
     return Settings(QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat))
 
 
-def make_window(settings, tmp_path):
-    return MainWindow(settings, autosave_path=tmp_path / "autosave.rdeproj", ask_user=False)
+def make_window(settings, tmp_path, dwd_client=None):
+    return MainWindow(settings, autosave_path=tmp_path / "autosave.rdeproj", ask_user=False,
+                      profiles_folder=tmp_path / "profiles", dwd_client=dwd_client)
 
 
 @pytest.fixture
@@ -335,3 +338,88 @@ def test_report_and_data_export(qtbot, window, tmp_path, monkeypatch):
                         lambda *args, **kwargs: (str(data), ""))
     window.export_data()
     assert data.read_text().startswith("time_local,time_utc")
+
+
+
+SENSOR_CSV = "Zeit;Temperatur °C;Feuchte %\n" + "\n".join(
+    f"{(pd.Timestamp('2025-05-01') + pd.Timedelta(minutes=10 * i)):%d.%m.%Y %H:%M};"
+    + f"{20 + (i % 50) / 10:.1f}".replace(".", ",") + f";{min(100, 60 + i % 45)}"
+    for i in range(6 * 24 * 10))
+
+
+def test_sensor_table_with_wizard_and_saved_profile(qtbot, window, tmp_path, monkeypatch):
+    from radonlab.gui.importer import ImportWizard
+
+    path = tmp_path / "klima.csv"
+    path.write_text(SENSOR_CSV)
+    wizard = ImportWizard(path, "Europe/Berlin", "de", window.profiles_folder)
+    qtbot.addWidget(wizard)
+    assert wizard.time_column.currentData() == 0
+    wizard.profile_name.setText("Klimalogger")
+    monkeypatch.setattr(QDialog, "accept", lambda self: None)
+    wizard.accept()
+    assert [item.quantity for item in wizard.result_series()] == ["temperature", "humidity"]
+    assert (window.profiles_folder / "Klimalogger.json").exists()
+
+    window.load_paths([path])  # passendes Profil: ohne Assistent
+    kinds = [entry.series.quantity for entry in window.workspace.entries()]
+    assert kinds.count("temperature") == 1 and kinds.count("humidity") == 1
+    humidity = window.workspace.entries()[-1].series
+    assert np.count_nonzero(humidity.flags & Flag.SATURATED) > 0  # 100 % markiert
+    window.plot_view.refresh()
+    assert set(window.plot_view.extra_plots) == {"temperature", "humidity"}
+    assert window.plot_view.extra.isVisible()
+
+
+def test_table_without_profile_needs_wizard(window, tmp_path):
+    path = tmp_path / "unbekannt.txt"
+    path.write_text("1 2\n3 4\n5 6\n")
+    window.load_paths([path])
+    assert "Assistent" in window.error_box.text()
+
+
+def test_correlation_tab_and_difference(qtbot, window, tmp_path, monkeypatch):
+    from radonlab.gui.analysis_tabs import CorrelationTab
+    from radonlab.gui.sensors import DifferenceDialog
+
+    path = tmp_path / "klima.csv"
+    path.write_text(SENSOR_CSV)
+    window.ask_user = True
+    monkeypatch.setattr("radonlab.gui.importer.ImportWizard.exec", lambda self: (
+        self.accept(), QDialog.DialogCode.Accepted)[1])
+    window.load_paths([path])
+    window.ask_user = False
+    tab = next(tab for tab in window.analysis_tabs if isinstance(tab, CorrelationTab))
+    tab.first.setCurrentIndex(tab.first.findText("messwerte_buero"))
+    tab.second.setCurrentIndex(tab.second.findText("klima Temperatur °C"))
+    window.tabs.setCurrentWidget(tab)
+    qtbot.waitUntil(lambda: "r = " in tab.summary.text(), timeout=TIMEOUT)
+    tab.matrix.setChecked(True)
+    qtbot.waitUntil(lambda: tab.spec is not None and type(tab.spec).__name__ == "MatrixSpec",
+                    timeout=TIMEOUT)
+    monkeypatch.setattr(DifferenceDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    before = len(window.workspace.entries())
+    window.add_difference()
+    assert len(window.workspace.entries()) == before + 1
+
+
+def test_weather_dialog_with_fake_server(qtbot, settings, tmp_path, monkeypatch):
+    from test_sensors import FakeDwd
+
+    from radonlab.gui.sensors import WeatherDialog
+    from radonlab.io import dwd
+
+    client = dwd.Client(tmp_path / "cache", FakeDwd())
+    window = make_window(settings, tmp_path, client)
+    qtbot.addWidget(window)
+    dialog = WeatherDialog(window.workspace, window.runner, "Europe/Berlin", "de", client)
+    qtbot.addWidget(dialog)
+    dialog.query.setText("Freiburg")
+    dialog.search()
+    qtbot.waitUntil(lambda: dialog.results.count() == 1, timeout=TIMEOUT)
+    station, parameters, start, end = dialog.request()
+    assert station.name == "Freiburg" and parameters == ["temperature", "pressure"]
+    series = client.series(station, ["temperature"], localize("2025-01-01"),
+                           localize("2025-01-01 05:00"))
+    window._weather_loaded(series)
+    assert window.workspace.entries()[0].name == "DWD Freiburg Temperatur"

@@ -31,8 +31,10 @@ Dateien lassen sich auf das Fenster ziehen. Bedienung: siehe Doku, Kapitel „Ob
 ```
 
 Weitere Befehle: `spectrum` (Periodogramm), `decompose` (Trend, periodischer Anteil, Rest),
-`decay` (Halbwertszeit und Dichtigkeit aus einem Abklingversuch) und `report` (Bericht als
-HTML oder PDF). Alle Befehle nehmen auch gespeicherte Sitzungen (`.rdeproj`) als Eingabe.
+`decay` (Halbwertszeit und Dichtigkeit aus einem Abklingversuch), `correlate` (Zusammenhang
+mit Zeitversatz) und `report` (Bericht als HTML oder PDF). Alle Befehle nehmen auch gespeicherte
+Sitzungen (`.rdeproj`) und Sensortabellen (`--profile` oder `--interval`) als Eingabe;
+`--dwd STATION` lädt Wetterdaten des DWD dazu.
 
 ## Dokumentation
 

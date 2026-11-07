@@ -18,6 +18,7 @@ im Programmieren hast. Jede Formel steht unter :doc:`kennzahlen`, jeweils mit Li
    muster
    physik
    sitzungen
+   sensoren
    oberflaeche
    aufbau
    api

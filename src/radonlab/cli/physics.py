@@ -84,3 +84,24 @@ def run_decay(args: argparse.Namespace, series_list: list[Series]) -> None:
                                                                args.lang, args.wall)))
         spec = decay_spec(series, decay, args.unit, args.lang, log=args.log)
         emit(spec, args, series.name if len(series_list) > 1 else None)
+
+
+def describe_correlation(result, lang: str) -> list[str]:
+    """Ergebnis einer Korrelation als Textzeilen."""
+    level = tr(f"level_{result.level}", lang)
+    lines = [tr("correlation_line", lang, a=result.a, b=result.b, level=level, r=result.r,
+                rho=result.rho, p=result.p, n=result.n, neff=result.n_eff,
+                strength=tr(f"strength_{result.strength}", lang))]
+    edge = abs(result.best_lag_h) >= abs(result.lags_h).max() - 1e-9
+    if result.best_lag_h > 0:
+        meaning = tr("lag_follows", lang, late=result.b, early=result.a, hours=result.best_lag_h)
+    elif result.best_lag_h < 0:
+        meaning = tr("lag_follows", lang, late=result.a, early=result.b,
+                     hours=-result.best_lag_h)
+    else:
+        meaning = tr("lag_none", lang)
+    lag = tr("lag_line", lang, lag=result.best_lag_h, r=result.best_r, meaning=meaning)
+    lines.append("  " + lag + (" " + tr("lag_edge", lang) if edge and result.best_lag_h else ""))
+    lines.append("  " + tr("regression_line", lang, a=result.a, b=result.b, slope=result.slope,
+                           intercept=result.intercept))
+    return lines

@@ -15,9 +15,10 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QSplitter, QVBoxLayout, QWidget
 
 from radonlab.core.i18n import tr, weekday_names
+from radonlab.core.quantities import axis_label
 from radonlab.core.series import Flag, epoch_seconds
 from radonlab.core.units import BQ_M3, convert
 from radonlab.gui.settings import Settings
@@ -25,8 +26,9 @@ from radonlab.gui.time_axis import TimeAxis
 from radonlab.gui.workspace import Entry, Workspace
 from radonlab.plotting.gaps import AxisGaps
 from radonlab.plotting.mpl import LIGHT, Theme
-from radonlab.plotting.spec import PlotSpec, _rolling_mean, timeseries_spec
+from radonlab.plotting.spec import PanelSpec, PlotSpec, _rolling_mean, stacked_timeseries_spec
 
+_AXIS_WIDTH = 64
 _DASH = {"solid": Qt.PenStyle.SolidLine, "dash": Qt.PenStyle.DashLine,
          "dot": Qt.PenStyle.DotLine}
 
@@ -124,6 +126,7 @@ class TimeSeriesView(QWidget):
         self.item = self.plot.getPlotItem()
         self.item.showGrid(x=False, y=True, alpha=0.25)
         self.item.getViewBox().setAutoVisible(y=True)
+        self.item.getAxis("left").setWidth(_AXIS_WIDTH)  # gleiche Breite: Zeitachsen fluchten
         self.legend = self.item.addLegend(offset=(10, 6))
         self.crosshair = pg.InfiniteLine(angle=90, movable=False)
         self.item.addItem(self.crosshair, ignoreBounds=True)
@@ -140,14 +143,25 @@ class TimeSeriesView(QWidget):
         self.region_hint = QLabel()
         self.region_hint.setWordWrap(True)
         self.region_hint.hide()
+        # Weitere Größen (Temperatur, Druck …) je in einem eigenen Feld darunter, x gekoppelt.
+        self.extra = pg.GraphicsLayoutWidget()
+        self.extra.hide()
+        self.extra_plots: dict[str, pg.PlotItem] = {}
+        self.extra_crosshairs: list[pg.InfiniteLine] = []
+        self.splitter = QSplitter(Qt.Orientation.Vertical)
+        self.splitter.addWidget(self.plot)
+        self.splitter.addWidget(self.extra)
+        self.splitter.setChildrenCollapsible(False)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.banner)
         layout.addWidget(self.region_hint)
-        layout.addWidget(self.plot)
+        layout.addWidget(self.splitter)
 
         self._proxy = pg.SignalProxy(self.plot.scene().sigMouseMoved, rateLimit=30,
                                      slot=self._mouse_moved)
+        self._extra_proxy = pg.SignalProxy(self.extra.scene().sigMouseMoved, rateLimit=30,
+                                           slot=self._extra_mouse_moved)
         self._timer = QTimer(self, singleShot=True, interval=0)
         self._timer.timeout.connect(self.refresh)
         for signal in (workspace.entries_changed, workspace.entry_updated,
@@ -166,6 +180,7 @@ class TimeSeriesView(QWidget):
     def set_theme(self, theme: Theme) -> None:
         self.theme = theme
         self.plot.setBackground(theme.surface)
+        self.extra.setBackground(theme.surface)
         for axis in ("left", "bottom"):
             self.item.getAxis(axis).setPen(theme.muted)
             self.item.getAxis(axis).setTextPen(theme.muted)
@@ -234,10 +249,13 @@ class TimeSeriesView(QWidget):
         self.legend.clear()
         self._drawn.clear()
 
-    def _add(self, item) -> None:
+    def _add(self, item, target: pg.PlotItem | None = None) -> None:
         # Kurven mit Namen landen dabei automatisch in der Legende.
-        self.item.addItem(item)
-        self._items.append(item)
+        if target is None or target is self.item:
+            self.item.addItem(item)
+            self._items.append(item)
+        else:
+            target.addItem(item)  # Felder darunter werden bei jedem Neuzeichnen ersetzt
 
     def _x_values(self, entry: Entry) -> tuple[np.ndarray, np.ndarray] | None:
         series = entry.series
@@ -249,16 +267,61 @@ class TimeSeriesView(QWidget):
         gaps = self.gaps
         return gaps.compress(seconds), gaps.hidden(seconds)
 
+    def _build_extras(self, kinds: list[str]) -> None:
+        """Legt je weiterer Größe ein Feld an, gekoppelt an die Zeitachse oben."""
+        lang = self.settings.language
+        was_visible = self.extra.isVisible()
+        self.extra.clear()
+        self.extra_plots, self.extra_crosshairs = {}, []
+        for row, kind in enumerate(kinds):
+            if self.mode == "time":
+                axis = TimeAxis(self.settings.tz, self.gaps, lang)
+            else:
+                axis = pg.AxisItem("bottom")
+            plot = self.extra.addPlot(row=row, col=0, axisItems={"bottom": axis})
+            plot.setXLink(self.item)
+            plot.showGrid(x=False, y=True, alpha=0.25)
+            plot.getAxis("left").setWidth(_AXIS_WIDTH)
+            plot.getViewBox().setAutoVisible(y=True)
+            plot.addLegend(offset=(10, 4)).setLabelTextColor(self.theme.text)
+            for side in ("left", "bottom"):
+                plot.getAxis(side).setPen(self.theme.muted)
+                plot.getAxis(side).setTextPen(self.theme.muted)
+            crosshair = pg.InfiniteLine(angle=90, movable=False,
+                                        pen=pg.mkPen(self.theme.muted, width=1,
+                                                     style=Qt.PenStyle.DotLine))
+            plot.addItem(crosshair, ignoreBounds=True)
+            self.extra_crosshairs.append(crosshair)
+            self.extra_plots[kind] = plot
+        self.extra.setVisible(bool(kinds))
+        if kinds and not was_visible:
+            total = max(self.splitter.height(), 400)
+            share = min(0.6, 0.22 * len(kinds))
+            self.splitter.setSizes([int(total * (1 - share)), int(total * share)])
+
     def refresh(self) -> None:
-        """Zeichnet alle sichtbaren Reihen neu."""
-        lang, unit = self.settings.language, self.settings.unit
+        """Zeichnet alle sichtbaren Reihen neu; je Größe ein Feld, Radon oben."""
+        lang = self.settings.language
         axis = self.item.getAxis("bottom")
         if isinstance(axis, TimeAxis):
             axis.configure(self.settings.tz, self.gaps, lang)
         self._clear()
-        self.item.setLabel("left", f"{tr('axis_radon', lang)} [{unit}]")
         self.hidden_names = []
         current = self.workspace.current_entry()
+        kinds: list[str] = []
+        for entry in self.workspace.visible():
+            if entry.series.quantity not in kinds:
+                kinds.append(entry.series.quantity)
+        kinds.sort(key=lambda key: key != "radon")
+        main_kind = kinds[0] if kinds else "radon"
+        self._build_extras(kinds[1:])
+        unit = self.settings.unit
+        main_unit = unit
+        for entry in self.workspace.visible():
+            if entry.series.quantity == main_kind:
+                main_unit = entry.series.display_unit(unit)
+                break
+        self.item.setLabel("left", axis_label(main_kind, main_unit, lang))
 
         for entry in self.workspace.visible():
             xs = self._x_values(entry)
@@ -267,7 +330,12 @@ class TimeSeriesView(QWidget):
                 continue
             x, hidden = xs
             series = entry.series
-            values = series.values_in(unit)
+            target = self.item if series.quantity == main_kind else \
+                self.extra_plots[series.quantity]
+            own_unit = series.display_unit(unit)
+            if target is not self.item:
+                target.setLabel("left", axis_label(series.quantity, own_unit, lang))
+            values = series.values_in(own_unit)
             excluded = (series.flags & (Flag.EXCLUDED | Flag.INVALID)) != 0
             y = np.where(excluded | hidden, np.nan, values)
             color = entry_color(entry, self.theme)
@@ -278,22 +346,22 @@ class TimeSeriesView(QWidget):
             if self.smoothing_h > 0:
                 raw = QColor(color)
                 raw.setAlpha(90)
-                self._add_curve(x, y, pg.mkPen(raw, width=0.8))
+                self._add_curve(x, y, pg.mkPen(raw, width=0.8), target=target)
                 smooth = _rolling_mean(y, series.step_h, self.smoothing_h)
                 curve = self._add_curve(x, smooth, pg.mkPen(color, width=width + 0.6, style=style),
-                                        entry.name)
+                                        entry.name, target)
             else:
                 curve = self._add_curve(x, y, pg.mkPen(color, width=width, style=style),
-                                        entry.name)
+                                        entry.name, target)
             curve.setZValue(5 if emphasis else 3)
             if excluded.any():
                 ghost = np.where(excluded & ~hidden, values, np.nan)
                 self._add_curve(x, ghost, pg.mkPen(self.theme.muted, width=0.8,
-                                                   style=Qt.PenStyle.DotLine))
-            self._add_saturation(series, x)
+                                                   style=Qt.PenStyle.DotLine), target=target)
+            self._add_saturation(series, x, target)
             self._drawn.append((entry, x, values))
 
-        for limit in self.settings.thresholds:
+        for limit in self.settings.thresholds if main_kind == "radon" else ():
             level = convert(limit, BQ_M3, unit)
             line = pg.InfiniteLine(
                 pos=level, angle=0, movable=False,
@@ -359,15 +427,15 @@ class TimeSeriesView(QWidget):
                 self.item.addItem(item, ignoreBounds=True)
                 self._items.append(item)
 
-    def _add_curve(self, x, y, pen, name: str | None = None):
+    def _add_curve(self, x, y, pen, name: str | None = None, target=None):
         curve = pg.PlotDataItem(x, y, pen=pen, connect="finite", name=name)
-        self._add(curve)
+        self._add(curve, target)
         # Erst nach dem Einfügen setzen, sonst findet pyqtgraph die Ansicht noch nicht.
         curve.setDownsampling(auto=True, method="peak")
         curve.setClipToView(True)
         return curve
 
-    def _add_saturation(self, series, x: np.ndarray) -> None:
+    def _add_saturation(self, series, x: np.ndarray, target=None) -> None:
         saturated = (series.flags & Flag.SATURATED) != 0
         if not saturated.any():
             return
@@ -378,16 +446,31 @@ class TimeSeriesView(QWidget):
             band = pg.LinearRegionItem(values=(x[first], x[stop - 1]), movable=False,
                                        brush=brush, pen=pg.mkPen(None))
             band.setZValue(-5)
-            self.item.addItem(band, ignoreBounds=True)
-            self._items.append(band)
+            if target is None or target is self.item:
+                self.item.addItem(band, ignoreBounds=True)
+                self._items.append(band)
+            else:
+                target.addItem(band, ignoreBounds=True)
 
     # Maus
     def _mouse_moved(self, event) -> None:
         position = event[0]
         if not self.plot.sceneBoundingRect().contains(position) or not self._drawn:
             return
-        x = self.item.getViewBox().mapSceneToView(position).x()
+        self._cursor_at(self.item.getViewBox().mapSceneToView(position).x())
+
+    def _extra_mouse_moved(self, event) -> None:
+        position = event[0]
+        for plot in self.extra_plots.values():
+            if plot.sceneBoundingRect().contains(position) and self._drawn:
+                self._cursor_at(plot.getViewBox().mapSceneToView(position).x())
+                return
+
+    def _cursor_at(self, x: float) -> None:
+        """Fadenkreuz in allen Feldern und Werte aller Reihen in der Statusleiste."""
         self.crosshair.setPos(x)
+        for line in self.extra_crosshairs:
+            line.setPos(x)
         lang, unit = self.settings.language, self.settings.unit
         axis = self.item.getAxis("bottom")
         if isinstance(axis, TimeAxis):
@@ -402,7 +485,8 @@ class TimeSeriesView(QWidget):
                 index -= 1
             step = entry.series.step_s if self.mode == "time" else entry.series.step_h
             if abs(xs[index] - x) <= 1.5 * step and np.isfinite(values[index]):
-                parts.append(f"{entry.name}: {values[index]:.1f} {unit}")
+                parts.append(f"{entry.name}: {values[index]:.1f} "
+                             f"{entry.series.display_unit(unit)}")
         self.cursor_text.emit("   ·   ".join(parts))
 
     # Bereich
@@ -460,20 +544,23 @@ class TimeSeriesView(QWidget):
                                                 if isinstance(item, pg.PlotDataItem)] or None)
         self.item.getViewBox().enableAutoRange(axis="y")
         self.item.getViewBox().setAutoVisible(y=True)
+        for plot in self.extra_plots.values():
+            plot.getViewBox().enableAutoRange(axis="y")
 
     # Export
-    def export_spec(self) -> PlotSpec:
+    def export_spec(self) -> PlotSpec | PanelSpec:
         """Plotbeschreibung für den Export mit matplotlib, inklusive eigener Farben."""
         entries = [entry for entry in self.workspace.visible()
                    if self.mode == "elapsed" or entry.series.anchor is not None]
         xaxis = "time" if self.mode == "time" else "hours"
         session = self.workspace.to_session()
-        spec = timeseries_spec([entry.series for entry in entries], self.settings.unit,
-                               self.settings.tz, xaxis, self.settings.thresholds,
-                               self.smoothing_h or None, self.settings.language,
-                               session.events, session.annotations, session.gaps)
+        spec = stacked_timeseries_spec([entry.series for entry in entries], self.settings.unit,
+                                       self.settings.tz, xaxis, self.settings.thresholds,
+                                       self.smoothing_h or None, self.settings.language,
+                                       session.events, session.annotations, session.gaps)
         by_name = {entry.name: entry for entry in entries}
-        for line in spec.lines:
+        panels = spec.panels if isinstance(spec, PanelSpec) else [spec]
+        for line in (line for panel in panels for line in panel.lines):
             entry = by_name.get(line.label.split(":")[0]) or by_name.get(line.label)
             if entry is None:
                 continue

@@ -45,3 +45,7 @@ src = ["src"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# Nachgebildete DWD-Dateien haben lange Zeilen mit festen Spalten.
+"tests/test_sensors.py" = ["E501"]
