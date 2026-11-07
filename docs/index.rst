@@ -15,5 +15,6 @@ im Programmieren hast. Jede Formel steht unter :doc:`kennzahlen`, jeweils mit Li
    zeitachse
    saettigung
    kennzahlen
+   muster
    aufbau
    api

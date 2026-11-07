@@ -38,6 +38,18 @@ Plotten
 Ohne ``-o`` öffnet sich ein Fenster. Die Ausgabedatei wird nie überschrieben: Gibt es sie schon,
 bekommt die neue eine Nummer. Das Format folgt aus der Dateiendung.
 
+Zeitliche Muster
+----------------
+
+.. code-block:: bash
+
+   radonlab profile messwerte_buero.txt --position day_of_week
+   radonlab profile messwerte_buero.txt --polar --clock 12 --group workday
+   radonlab means messwerte_buero.txt --by month
+   radonlab heatmap messwerte_buero.txt -o heatmap.png
+
+Mehr dazu unter :doc:`muster`.
+
 Zeitachse angeben
 -----------------
 

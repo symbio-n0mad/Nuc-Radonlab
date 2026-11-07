@@ -7,7 +7,7 @@ import math
 import pandas as pd
 
 from radonlab.analysis.stats import Summary
-from radonlab.core.i18n import tr
+from radonlab.core.i18n import judge_p, tr
 from radonlab.core.units import BQ_M3, convert
 
 
@@ -41,6 +41,17 @@ def summary_rows(summary: Summary, unit: str, tz: str, lang: str) -> list[tuple[
     def slope(value: float | None) -> str:
         return "–" if value is None else f"{convert(value, BQ_M3, unit):+.{digits}f} {unit}/h"
 
+    def pattern(span: float | None, p: float | None) -> str:
+        if span is None:
+            return "–"
+        if p is None:
+            return conc(span)
+        return f"{conc(span)} (p = {p:.3f}, {judge_p(p, lang)})"
+
+    if summary.annual_mean is not None:
+        annual = conc(summary.annual_mean)
+    else:
+        annual = f"– ({tr('annual_missing', lang, months=summary.annual_months)})"
     exposure = convert(summary.exposure_bq_h_m3, BQ_M3, unit)
     rows = [
         (tr("start", lang), _time(summary.start, None, tz)),
@@ -80,6 +91,9 @@ def summary_rows(summary: Summary, unit: str, tz: str, lang: str) -> list[tuple[
         (tr("decorrelation", lang), f"{_number(summary.decorrelation_h)} h"),
         (tr("night_day", lang), _number(summary.night_day_ratio, 2)),
         (tr("weekend", lang), _number(summary.weekend_weekday_ratio, 2)),
+        (tr("daily_pattern", lang), pattern(summary.daily_span, summary.daily_p)),
+        (tr("weekly_pattern", lang), pattern(summary.weekly_span, summary.weekly_p)),
+        (tr("annual_mean", lang), annual),
     ]
     return rows
 

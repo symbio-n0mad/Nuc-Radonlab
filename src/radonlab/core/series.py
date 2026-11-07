@@ -165,6 +165,25 @@ class Series:
         times = self.times
         return None if times is None else times.tz_convert(tz)
 
+    @property
+    def mid_times(self) -> pd.DatetimeIndex | None:
+        """Mitte jedes Messintervalls in UTC oder ``None`` ohne Zeitanker.
+
+        Für die Zuordnung zu Uhrzeit oder Wochentag zählt die Intervallmitte: Ein Stundenwert
+        mit Stempel 01:03 beschreibt die Zeit von 00:03 bis 01:03 und gehört damit zur
+        Stunde 0 Uhr, nicht zu 1 Uhr.
+        """
+        times = self.times
+        if times is None:
+            return None
+        half = pd.Timedelta(seconds=self.step_s / 2)
+        return times - half if self.stamp_at == "interval_end" else times + half
+
+    def local_mid_times(self, tz: str = DEFAULT_TZ) -> pd.DatetimeIndex | None:
+        """Wie :attr:`mid_times`, aber in der Zeitzone ``tz``."""
+        times = self.mid_times
+        return None if times is None else times.tz_convert(tz)
+
     def valid_mask(self) -> np.ndarray:
         """Wahr für Werte, die in die Statistik eingehen: endlich und ohne Flag."""
         return np.isfinite(self.values) & (self.flags == Flag.NONE)

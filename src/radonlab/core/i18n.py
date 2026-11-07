@@ -1,8 +1,12 @@
-"""Texte für Kennzahlen und Plots auf Deutsch und Englisch."""
+"""Texte auf Deutsch und Englisch.
+
+Jeder Eintrag ist ``schlüssel: (deutsch, englisch)``. Neue Texte kommen immer in beiden Sprachen.
+"""
 
 from __future__ import annotations
 
 _TEXTS = {
+    # Kennzahlen
     "n_total": ("Anzahl Werte", "Number of values"),
     "n_valid": ("Gültige Werte", "Valid values"),
     "n_saturated": ("Gesättigte Werte", "Saturated values"),
@@ -37,17 +41,122 @@ _TEXTS = {
     "decorrelation": ("Korrelationszeit", "Decorrelation time"),
     "night_day": ("Nacht/Tag-Verhältnis", "Night/day ratio"),
     "weekend": ("Wochenende/Werktag-Verhältnis", "Weekend/weekday ratio"),
+    "annual_mean": ("Jahresmittel (geschätzt)", "Annual mean (estimated)"),
+    "annual_missing": ("nur {months} von 12 Monaten", "only {months} of 12 months"),
+    "daily_pattern": ("Tagesgang (Spanne)", "Daily pattern (range)"),
+    "weekly_pattern": ("Wochengang (Spanne)", "Weekly pattern (range)"),
     "key": ("Kennzahl", "Metric"),
+    # Bewertung des Rotationstests
+    "span": ("Spanne", "Range"),
+    "p_strong": ("deutlich", "clear"),
+    "p_likely": ("wahrscheinlich", "likely"),
+    "p_none": ("nicht nachweisbar", "not detectable"),
+    "test_note": (
+        "p: Rotationstest mit {n} Durchläufen",
+        "p: rotation test with {n} runs",
+    ),
+    # Achsen und Titel
     "axis_radon": ("Radonkonzentration", "Radon concentration"),
     "axis_time": ("Zeit", "Time"),
     "axis_elapsed_h": ("Messdauer [h]", "Elapsed time [h]"),
     "axis_elapsed_d": ("Messdauer [d]", "Elapsed time [d]"),
+    "axis_hour_of_day": ("Uhrzeit [h]", "Time of day [h]"),
+    "axis_hour_of_week": ("Wochentag und Uhrzeit", "Day and hour of week"),
+    "axis_day_of_week": ("Wochentag", "Day of week"),
+    "axis_day_of_month": ("Tag im Monat", "Day of month"),
+    "axis_week_of_year": ("Kalenderwoche", "Calendar week"),
+    "axis_month_of_year": ("Monat", "Month"),
+    "axis_cycle_d": ("Zeit im Zyklus [d]", "Time in cycle [d]"),
+    "axis_cycle_h": ("Zeit im Zyklus [h]", "Time in cycle [h]"),
+    "axis_period": ("Periode", "Period"),
+    "axis_amplitude": ("Amplitude", "Amplitude"),
+    "axis_date": ("Datum", "Date"),
+    "title": ("Radonverlauf", "Radon time series"),
+    "title_hour_of_day": ("Tagesverlauf", "Daily profile"),
+    "title_hour_of_week": ("Wochenverlauf, stündlich", "Weekly profile, hourly"),
+    "title_day_of_week": ("Wochenverlauf", "Weekly profile"),
+    "title_day_of_month": ("Verlauf im Monat", "Monthly profile"),
+    "title_week_of_year": ("Verlauf im Jahr nach Wochen", "Yearly profile by week"),
+    "title_month_of_year": ("Jahresverlauf", "Yearly profile"),
+    "title_custom": ("Verlauf im Zyklus von {period}", "Profile over a {period} cycle"),
+    "title_means_day": ("Tagesmittel", "Daily means"),
+    "title_means_week": ("Wochenmittel", "Weekly means"),
+    "title_means_month": ("Monatsmittel", "Monthly means"),
+    "title_means_year": ("Jahresmittel", "Yearly means"),
+    "title_heatmap": ("Radon nach Datum und Uhrzeit", "Radon by date and time of day"),
+    "title_spectrum": ("Periodogramm", "Periodogram"),
+    "title_decompose": ("Zerlegung mit Periode {period}", "Decomposition with period {period}"),
+    "panel_data": ("Messwerte", "Data"),
+    "panel_trend": ("Trend (gleitendes Mittel über eine Periode)", "Trend (moving average)"),
+    "panel_seasonal": ("Periodischer Anteil", "Periodic component"),
+    "panel_remainder": ("Rest", "Remainder"),
+    "share_line": (
+        "Anteil an der Streuung: Trend {trend:.0%}, periodisch {seasonal:.0%}, Rest {rest:.0%}",
+        "Share of variance: trend {trend:.0%}, periodic {seasonal:.0%}, remainder {rest:.0%}",
+    ),
+    # Gruppen
+    "per_group": ("pro {group}", "by {group}"),
+    "group_weekday": ("Wochentag", "weekday"),
+    "group_workday": ("Werktag/Wochenende", "workday/weekend"),
+    "group_month_of_year": ("Monat", "month"),
+    "group_day": ("Tag", "day"),
+    "group_week": ("Woche", "week"),
+    "group_month": ("Monat", "month"),
+    "group_year": ("Jahr", "year"),
+    "group_cycle": ("Zyklus", "cycle"),
+    "group_cycle_day": ("Tag im Zyklus", "day in cycle"),
+    "workday": ("Werktag", "Workday"),
+    "weekend_day": ("Wochenende", "Weekend"),
+    "cycle": ("Zyklus", "Cycle"),
+    "day": ("Tag", "Day"),
+    "week_label": ("KW {week:02d}/{year}", "Week {week:02d}/{year}"),
+    "am": ("0–12 Uhr", "0–12 h"),
+    "pm": ("12–24 Uhr", "12–24 h"),
+    # Plot-Elemente
     "saturation": ("Sättigung", "Saturation"),
     "mean_of": ("Mittel", "Mean"),
-    "title": ("Radonverlauf", "Radon time series"),
+    "band_iqr": ("Fläche: mittlere 50 % der Werte", "Band: middle 50 % of values"),
+    "band_std": ("Fläche: ± eine Standardabweichung", "Band: ± one standard deviation"),
+    "band_ci": (
+        "Fläche: 95-%-Vertrauensbereich über die Zyklen",
+        "Band: 95 % confidence interval over cycles",
+    ),
+    "low_coverage": ("Abdeckung unter 50 %", "Coverage below 50 %"),
+    "reference_periods": ("Bezugsperioden", "Reference periods"),
+}
+
+_WEEKDAYS = {
+    "de": ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"),
+    "en": ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
+}
+_MONTHS = {
+    "de": ("Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"),
+    "en": ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"),
 }
 
 
-def tr(key: str, lang: str = "de") -> str:
-    """Liefert den Text zu ``key`` in der Sprache ``lang`` (``de`` oder ``en``)."""
-    return _TEXTS[key][0 if lang == "de" else 1]
+def tr(key: str, lang: str = "de", **values) -> str:
+    """Liefert den Text zu ``key`` in der Sprache ``lang`` (``de`` oder ``en``).
+
+    Platzhalter wie ``{months}`` werden mit ``values`` gefüllt.
+    """
+    text = _TEXTS[key][0 if lang == "de" else 1]
+    return text.format(**values) if values else text
+
+
+def weekday_names(lang: str = "de") -> tuple[str, ...]:
+    """Kurznamen der Wochentage, beginnend mit Montag."""
+    return _WEEKDAYS["de" if lang == "de" else "en"]
+
+
+def month_names(lang: str = "de") -> tuple[str, ...]:
+    """Kurznamen der Monate, beginnend mit Januar."""
+    return _MONTHS["de" if lang == "de" else "en"]
+
+
+def judge_p(p: float | None, lang: str = "de") -> str:
+    """Bewertet einen p-Wert in Worten: unter 0,01 deutlich, unter 0,05 wahrscheinlich."""
+    if p is None:
+        return "–"
+    key = "p_strong" if p < 0.01 else "p_likely" if p < 0.05 else "p_none"
+    return tr(key, lang)

@@ -99,3 +99,49 @@ def test_saturation_becomes_band_and_unit_is_applied():
 def test_format_duration():
     assert format_duration(5944) == "247 d 16 h"
     assert format_duration(5) == "5 h"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["profile", "--position", "day_of_week", "--permutations", "49"],
+        ["profile", "--group", "workday", "--polar", "--clock", "12", "--permutations", "0"],
+        ["profile", "--position", "custom", "--period", "10d", "--permutations", "0"],
+        ["means", "--by", "week"],
+        ["heatmap"],
+        ["spectrum"],
+        ["decompose", "--period", "1w"],
+    ],
+)
+def test_pattern_commands_write_plots(data_dir, tmp_path, command):
+    target = tmp_path / "out.png"
+    args = [command[0], str(data_dir / "messwerte_buero.txt"), "-o", str(target), *command[1:]]
+    assert main(args) == 0
+    assert target.stat().st_size > 1000
+
+
+def test_profile_csv_and_text(data_dir, tmp_path, capsys):
+    target = tmp_path / "w.csv"
+    args = ["profile", str(data_dir / "messwerte_buero.txt"), "--position", "day_of_week",
+            "--csv", str(target), "-o", str(tmp_path / "w.png")]
+    assert main(args) == 0
+    assert "max So 168.6 Bq/m³" in capsys.readouterr().out
+    header = target.read_text().splitlines()[0]
+    assert header.startswith("file,group,bin,bin_center,mean")
+
+
+def test_pattern_command_without_anchor_is_explained(data_dir, capsys):
+    code = main(["profile", str(data_dir / "HWZ-hermetisch-Fass.txt")])
+    assert code == 1
+    assert "--end" in capsys.readouterr().err
+
+
+def test_info_shows_patterns(data_dir, capsys):
+    assert main(["info", str(data_dir / "messwerte_buero.txt")]) == 0
+    output = capsys.readouterr().out
+    assert "Wochengang (Spanne)" in output and "nur 8 von 12 Monaten" in output
+
+
+def test_bad_duration_is_rejected(data_dir, capsys):
+    with pytest.raises(SystemExit):
+        main(["profile", str(data_dir / "messwerte_buero.txt"), "--period", "zehn"])

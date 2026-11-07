@@ -25,6 +25,21 @@ Code-Referenz
 .. automodule:: radonlab.analysis.stats
    :members:
 
+.. automodule:: radonlab.analysis.fold
+   :members:
+
+.. automodule:: radonlab.analysis.periods
+   :members:
+
+.. automodule:: radonlab.analysis.spectrum
+   :members:
+
+.. automodule:: radonlab.analysis.decompose
+   :members:
+
+.. automodule:: radonlab.core.durations
+   :members:
+
 .. automodule:: radonlab.plotting.spec
    :members:
 

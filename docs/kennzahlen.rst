@@ -70,6 +70,21 @@ Korrelationszeit
 Siehe :func:`radonlab.analysis.stats.decorrelation_time_h`. Sie zeigt, dass Stundenwerte nicht
 unabhängig sind. Ein aus 5944 Stundenwerten berechneter Standardfehler wäre darum viel zu klein.
 
+Tagesgang und Wochengang
+------------------------
+
+Spanne zwischen höchstem und niedrigstem Mittel je Stunde bzw. je Wochentag, dazu der p-Wert des
+Rotationstests (siehe :doc:`muster`). In der Übersicht läuft der Test mit 199 Durchläufen, der
+kleinste mögliche p-Wert ist also 0,005. Der Tagesgang braucht mindestens 2 Tage, der Wochengang
+2 Wochen.
+
+Jahresmittel
+------------
+
+Referenzwerte beziehen sich auf Jahresmittel. Geschätzt wird es nur, wenn alle zwölf
+Kalendermonate zu mindestens 50 % gemessen wurden; sonst steht dort, wie viele Monate fehlen.
+Formel: :func:`radonlab.analysis.periods.annual_mean_estimate`.
+
 Nacht/Tag und Wochenende/Werktag
 --------------------------------
 

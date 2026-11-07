@@ -1,4 +1,4 @@
-"""Ausgabe einer :class:`~radonlab.plotting.spec.PlotSpec` mit matplotlib."""
+"""Ausgabe einer Plotbeschreibung (:mod:`radonlab.plotting.spec`) mit matplotlib."""
 
 from __future__ import annotations
 
@@ -6,41 +6,96 @@ from pathlib import Path
 
 import matplotlib.dates as mdates
 import numpy as np
+from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
+from matplotlib.ticker import NullLocator
 
-from radonlab.plotting.spec import SERIES_COLORS, PlotSpec
+from radonlab.plotting.spec import (
+    SERIES_COLORS,
+    AnySpec,
+    HeatmapSpec,
+    PanelSpec,
+    PlotSpec,
+)
 
 _TEXT = "#0b0b0b"
 _MUTED = "#52514e"
 _GRID = "#e4e3df"
 _BAND = "#d8d7d2"
+_MISSING = "#f1f0ec"
+#: Einfarbige Skala von hell nach dunkel für Konzentrationen (Heatmap).
+SEQUENTIAL = LinearSegmentedColormap.from_list(
+    "radonlab_blue", ["#f3f7fc", "#c6dbf3", "#86b3e8", "#2a78d6", "#1a4f99", "#0c2c5c"]
+).with_extremes(bad=_MISSING)
+_FULL_CIRCLE = 2 * np.pi
 
 
-def draw(spec: PlotSpec, figure: Figure) -> None:
-    """Zeichnet ``spec`` in eine vorhandene Figure."""
-    axes = figure.add_subplot()
-    series_slots = {line.slot for line in spec.lines}
+def _theta(spec: PlotSpec, x) -> np.ndarray:
+    return _FULL_CIRCLE * (np.asarray(x, dtype=float) - spec.polar_start) / spec.polar_period
 
+
+def _close(theta: np.ndarray, *arrays: np.ndarray) -> list[np.ndarray]:
+    """Schließt eine Kurve im Polardiagramm, wenn sie den ganzen Kreis abdeckt."""
+    if theta.size < 2 or theta[-1] - theta[0] < _FULL_CIRCLE * 0.8:
+        return [theta, *arrays]
+    return [np.append(theta, theta[0] + _FULL_CIRCLE)] + [np.append(a, a[0]) for a in arrays]
+
+
+def _draw_lines(spec: PlotSpec, axes) -> None:
     for line in spec.lines:
         color = SERIES_COLORS[line.slot]
+        x, y = line.x, line.y
+        low = high = None
+        if line.band is not None:
+            low, high = line.band
+        if spec.polar:
+            arrays = [y] if low is None else [y, low, high]
+            x, *arrays = _close(_theta(spec, x), *arrays)
+            y = arrays[0]
+            if low is not None:
+                low, high = arrays[1], arrays[2]
+        if low is not None:
+            axes.fill_between(x, low, high, color=color, alpha=0.16, linewidth=0, zorder=1)
         if line.emphasis == "raw":
-            axes.plot(line.x, line.y, color=color, linewidth=0.6, alpha=0.35, zorder=2)
-        else:
-            width = 1.5 if line.emphasis == "smooth" else 0.9
-            axes.plot(line.x, line.y, color=color, linewidth=width, label=line.label, zorder=3)
+            axes.plot(x, y, color=color, linewidth=0.6, alpha=0.35, zorder=2)
+            continue
+        dense = np.size(x) > 500
+        width = 1.5 if line.emphasis == "smooth" else (0.9 if dense else 1.8)
+        axes.plot(
+            x, y, color=color, linewidth=width, label=line.label, zorder=3,
+            linestyle=(0, (4, 2)) if line.dashed else "-",
+            marker="o" if line.markers else None, markersize=4,
+        )
 
-    shown = set()
-    for band in spec.bands:
-        label = None if band.label in shown else band.label
-        shown.add(band.label)
-        axes.axvspan(band.x0, band.x1, color=_BAND, alpha=0.8, label=label, zorder=1, linewidth=0)
 
-    highest = max((np.nanmax(line.y) for line in spec.lines), default=0.0)
-    transform = axes.get_yaxis_transform()
+def _draw_bars(spec: PlotSpec, axes) -> None:
+    for bars in spec.bars:
+        x = mdates.date2num(bars.x) if spec.x_kind == "time" else np.asarray(bars.x)
+        color = SERIES_COLORS[bars.slot]
+        faded = bars.faded if bars.faded is not None else np.zeros(len(x), dtype=bool)
+        axes.bar(x[~faded], bars.y[~faded], bars.width[~faded], color=color, label=bars.label,
+                 zorder=3, linewidth=0)
+        if faded.any():
+            axes.bar(x[faded], bars.y[faded], bars.width[faded], color=color, alpha=0.35,
+                     label=bars.faded_label, zorder=3, linewidth=0)
+
+
+def _draw_references(spec: PlotSpec, axes) -> None:
+    highest = max(
+        [np.nanmax(line.y) for line in spec.lines if np.isfinite(line.y).any()]
+        + [np.nanmax(bars.y) for bars in spec.bars if np.isfinite(bars.y).any()],
+        default=0.0,
+    )
     last_label_y = None
     for reference in sorted(spec.references, key=lambda item: item.y, reverse=True):
         # Eine Bezugslinie weit über den Daten würde die Kurve nur stauchen.
         if reference.y > 1.25 * highest:
+            continue
+        if spec.polar:
+            circle = np.linspace(0, _FULL_CIRCLE, 200)
+            axes.plot(circle, np.full(circle.size, reference.y), color=_MUTED, linewidth=0.8,
+                      linestyle=(0, (4, 3)), zorder=2)
+            axes.text(np.deg2rad(20), reference.y, reference.label, color=_MUTED, fontsize=8)
             continue
         axes.axhline(reference.y, color=_MUTED, linewidth=0.8, linestyle=(0, (4, 3)), zorder=2)
         # Liegen zwei Linien dicht beieinander, bekommt nur die obere eine Beschriftung.
@@ -48,48 +103,178 @@ def draw(spec: PlotSpec, figure: Figure) -> None:
             continue
         last_label_y = reference.y
         axes.text(
-            0.995, reference.y, reference.label, transform=transform, ha="right", va="bottom",
-            color=_MUTED, fontsize=8, zorder=4,
+            0.995, reference.y, reference.label, transform=axes.get_yaxis_transform(),
+            ha="right", va="bottom", color=_MUTED, fontsize=8, zorder=4,
             bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.0, "alpha": 0.85},
         )
 
-    figure.suptitle(spec.title, color=_TEXT, x=0.01, ha="left", fontsize=12)
-    axes.set_xlabel(spec.xlabel, color=_MUTED)
-    axes.set_ylabel(spec.ylabel, color=_MUTED)
-    axes.set_ylim(bottom=0)
-    axes.margins(x=0)
+
+def _draw_axes(spec: PlotSpec, axes) -> None:
+    """Zeichnet ein einzelnes Diagramm in vorhandene Achsen."""
+    _draw_lines(spec, axes)
+    _draw_bars(spec, axes)
+
+    shown = set()
+    for band in spec.bands:
+        label = None if band.label in shown else band.label
+        shown.add(band.label)
+        axes.axvspan(band.x0, band.x1, color=_BAND, alpha=0.8, label=label, zorder=1, linewidth=0)
+
+    _draw_references(spec, axes)
+
+    for marker in spec.vertical_lines:
+        axes.axvline(marker.x, color=_MUTED, linewidth=0.8, linestyle=(0, (2, 3)), zorder=2)
+        axes.text(marker.x, 1.0, marker.label, transform=axes.get_xaxis_transform(),
+                  ha="center", va="bottom", color=_MUTED, fontsize=8)
+
+    if spec.x_scale == "log":
+        axes.set_xscale("log")
+    if spec.x_ticks:
+        positions = [position for position, _ in spec.x_ticks]
+        labels = [text for _, text in spec.x_ticks]
+        axes.set_xticks(_theta(spec, positions) if spec.polar else positions, labels)
+        if spec.x_scale == "log":
+            axes.xaxis.set_minor_locator(NullLocator())
+
+    axes.tick_params(colors=_MUTED, length=3, labelsize=8)
+    if spec.polar:
+        axes.set_theta_zero_location("N")
+        axes.set_theta_direction(-1)
+        axes.grid(color=_GRID, linewidth=0.7)
+        axes.spines["polar"].set_color(_GRID)
+        if spec.y_from_zero:
+            axes.set_ylim(bottom=0)
+        else:
+            lows = [np.nanmin(line.band[0] if line.band else line.y) for line in spec.lines]
+            axes.set_ylim(bottom=0.95 * min(lows))
+        axes.set_rlabel_position(100)
+        axes.set_title(spec.ylabel, color=_MUTED, fontsize=8, loc="right")
+        return
+
+    if spec.x_limits and spec.x_kind == "number":
+        axes.set_xlim(*spec.x_limits)
+    elif not spec.bars:
+        axes.margins(x=0)
+    if spec.y_from_zero:
+        axes.set_ylim(bottom=0)
+    axes.set_xlabel(spec.xlabel, color=_MUTED, fontsize=9)
+    axes.set_ylabel(spec.ylabel, color=_MUTED, fontsize=9)
     axes.grid(axis="y", color=_GRID, linewidth=0.7)
     axes.set_axisbelow(True)
-    axes.tick_params(colors=_MUTED, length=3)
     for side in ("top", "right", "left"):
         axes.spines[side].set_visible(False)
     axes.spines["bottom"].set_color(_MUTED)
-
     if spec.x_kind == "time":
         axes.xaxis_date(tz=spec.tz)
         locator = mdates.AutoDateLocator(tz=spec.tz)
         axes.xaxis.set_major_locator(locator)
         axes.xaxis.set_major_formatter(mdates.ConciseDateFormatter(locator, tz=spec.tz))
 
+
+def _needs_legend(spec: PlotSpec) -> bool:
+    labeled = [line for line in spec.lines if line.emphasis != "raw"]
+    faded = any(bars.faded is not None and bars.faded.any() for bars in spec.bars)
     smoothed = any(line.emphasis == "smooth" for line in spec.lines)
-    if len(series_slots) > 1 or spec.bands or smoothed:
-        axes.legend(
-            loc="lower left", bbox_to_anchor=(0, 1.0), ncols=4, frameon=False, fontsize=8,
-            labelcolor=_MUTED, borderaxespad=0.2,
-        )
+    return len(labeled) + len(spec.bars) > 1 or bool(spec.bands) or faded or smoothed
 
 
-def save(spec: PlotSpec, path: str | Path, dpi: int = 300) -> None:
+def _finish(figure: Figure, title: str, note: str) -> None:
+    figure.suptitle(title, color=_TEXT, x=0.01, ha="left", fontsize=12)
+    if note:
+        figure.get_layout_engine().set(rect=(0, 0.045, 1, 0.955))
+        figure.text(0.01, 0.012, note, color=_MUTED, fontsize=8, ha="left", va="bottom")
+
+
+def _draw_single(spec: PlotSpec, figure: Figure) -> None:
+    axes = figure.add_subplot(projection="polar" if spec.polar else None)
+    _draw_axes(spec, axes)
+    if _needs_legend(spec):
+        if spec.polar:
+            axes.legend(loc="upper center", bbox_to_anchor=(0.5, -0.06), ncols=2,
+                        frameon=False, fontsize=8, labelcolor=_MUTED)
+        else:
+            axes.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncols=4, frameon=False,
+                        fontsize=8, labelcolor=_MUTED, borderaxespad=0.2)
+    _finish(figure, spec.title, spec.note)
+
+
+def _draw_panels(spec: PanelSpec, figure: Figure) -> None:
+    rows = int(np.ceil(len(spec.panels) / spec.columns))
+    polar = spec.panels[0].polar
+    grid = figure.subplots(
+        rows, spec.columns, squeeze=False, sharex=spec.share_x and not polar,
+        sharey=spec.share_y, subplot_kw={"projection": "polar"} if polar else None,
+    )
+    for axes, panel in zip(grid.flat, spec.panels, strict=False):
+        _draw_axes(panel, axes)
+        axes.set_title(panel.title, color=_TEXT, fontsize=9, loc="left")
+        if not polar:
+            axes.label_outer()
+    for axes in list(grid.flat)[len(spec.panels):]:
+        axes.set_visible(False)
+    _finish(figure, spec.title, spec.note)
+
+
+def _draw_heatmap(spec: HeatmapSpec, figure: Figure) -> None:
+    axes = figure.add_subplot()
+    # Die Datumsachse muss vor dem Zeichnen stehen, sonst gehen die Grenzen verloren.
+    axes.yaxis_date(tz=spec.tz)
+    days = mdates.date2num(spec.days)
+    mesh = axes.pcolormesh(
+        spec.column_edges, days, np.ma.masked_invalid(spec.values),
+        cmap=SEQUENTIAL, shading="flat",
+    )
+    locator = mdates.AutoDateLocator(tz=spec.tz)
+    axes.yaxis.set_major_locator(locator)
+    axes.yaxis.set_major_formatter(mdates.ConciseDateFormatter(locator, tz=spec.tz))
+    axes.set_ylim(days[-1], days[0])
+    axes.set_xticks(range(0, 25, 3))
+    axes.set_xlim(0, 24)
+    axes.set_xlabel(spec.xlabel, color=_MUTED, fontsize=9)
+    axes.tick_params(colors=_MUTED, length=3, labelsize=8)
+    for side in axes.spines.values():
+        side.set_visible(False)
+    colorbar = figure.colorbar(mesh, ax=axes, pad=0.02, fraction=0.04)
+    colorbar.set_label(spec.colorbar_label, color=_MUTED, fontsize=9)
+    colorbar.outline.set_visible(False)
+    colorbar.ax.tick_params(colors=_MUTED, labelsize=8)
+    _finish(figure, spec.title, "")
+
+
+def figure_size(spec: AnySpec) -> tuple[float, float]:
+    """Passende Bildgröße in Zoll."""
+    if isinstance(spec, HeatmapSpec):
+        return 10.0, float(np.clip(3 + len(spec.values) / 30, 5, 12))
+    if isinstance(spec, PanelSpec):
+        rows = int(np.ceil(len(spec.panels) / spec.columns))
+        per_row = 3.4 if spec.panels[0].polar else 2.3
+        return (12.0 if spec.columns > 2 else 10.0), 1.0 + per_row * rows
+    if spec.polar:
+        return 8.0, 8.5
+    return 10.0, 5.0
+
+
+def draw(spec: AnySpec, figure: Figure) -> None:
+    """Zeichnet eine beliebige Plotbeschreibung in eine Figure."""
+    if isinstance(spec, HeatmapSpec):
+        _draw_heatmap(spec, figure)
+    elif isinstance(spec, PanelSpec):
+        _draw_panels(spec, figure)
+    else:
+        _draw_single(spec, figure)
+
+
+def save(spec: AnySpec, path: str | Path, dpi: int = 200) -> None:
     """Schreibt den Plot in eine Datei; das Format folgt aus der Endung."""
-    figure = Figure(figsize=(10, 5), layout="constrained")
+    figure = Figure(figsize=figure_size(spec), layout="constrained")
     draw(spec, figure)
     figure.savefig(path, dpi=dpi)
 
 
-def show(spec: PlotSpec) -> None:
+def show(spec: AnySpec) -> None:
     """Zeigt den Plot in einem interaktiven Fenster."""
     import matplotlib.pyplot as plt
 
-    figure = plt.figure(figsize=(10, 5), layout="constrained")
+    figure = plt.figure(figsize=figure_size(spec), layout="constrained")
     draw(spec, figure)
     plt.show()

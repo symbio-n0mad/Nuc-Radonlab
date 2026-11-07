@@ -16,7 +16,14 @@ Unter Windows heißt der Pfad `.venv\Scripts\pip`.
 ```bash
 .venv/bin/radonlab info plotRDE/messwerte_buero.txt
 .venv/bin/radonlab plot plotRDE/messwerte_buero.txt -o buero.pdf
+.venv/bin/radonlab profile plotRDE/messwerte_buero.txt --position day_of_week
+.venv/bin/radonlab profile plotRDE/messwerte_buero.txt --polar --clock 12 --group workday
+.venv/bin/radonlab means plotRDE/messwerte_buero.txt --by month
+.venv/bin/radonlab heatmap plotRDE/messwerte_buero.txt
 ```
+
+Weitere Befehle: `spectrum` (Periodogramm) und `decompose` (Trend, periodischer Anteil, Rest).
+`radonlab BEFEHL --help` zeigt alle Optionen.
 
 ## Entwicklung
 

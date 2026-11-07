@@ -2,6 +2,12 @@
 
 Eine Auswertung beschreibt nur, *was* zu sehen ist. Wie es gezeichnet wird, entscheidet die
 Ausgabe: :mod:`radonlab.plotting.mpl` für Dateien und später pyqtgraph für die Oberfläche.
+
+Es gibt drei Arten:
+
+* :class:`PlotSpec`: ein Diagramm, kartesisch oder polar
+* :class:`PanelSpec`: mehrere Diagramme als Raster, etwa für viele Gruppen oder die Zerlegung
+* :class:`HeatmapSpec`: eine Farbmatrix, etwa Datum gegen Uhrzeit
 """
 
 from __future__ import annotations
@@ -12,8 +18,13 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 
+from radonlab.analysis.decompose import Decomposition
+from radonlab.analysis.fold import FoldResult
+from radonlab.analysis.periods import MIN_COVERAGE, PeriodMeans
+from radonlab.analysis.spectrum import REFERENCE_PERIODS_H, Spectrum
+from radonlab.core.durations import format_hours
 from radonlab.core.errors import RadonlabError
-from radonlab.core.i18n import tr
+from radonlab.core.i18n import judge_p, tr
 from radonlab.core.series import DEFAULT_TZ, Flag, Series
 from radonlab.core.units import BQ_M3, convert
 
@@ -23,17 +34,45 @@ SERIES_COLORS = (
     "#e87ba4", "#008300", "#6250d6", "#e34948",
 )
 MAX_SERIES = len(SERIES_COLORS)
+#: Ab so vielen Zeiträumen werden Mittelwerte als Linie statt als Balken gezeichnet.
+MAX_BARS = 60
 
 
 @dataclass
 class Line:
-    """Eine Kurve. ``x`` ist je nach :attr:`PlotSpec.x_kind` UTC-Zeit oder eine Zahl."""
+    """Eine Kurve. ``x`` ist je nach :attr:`PlotSpec.x_kind` UTC-Zeit oder eine Zahl.
+
+    Attributes:
+        band: Optional untere und obere Grenze einer Fläche um die Kurve.
+        dashed: Gestrichelt, etwa für die zweite Tageshälfte im 12-h-Polarplot.
+        markers: Punkte an den Werten zeigen.
+    """
 
     x: np.ndarray
     y: np.ndarray
     label: str
     slot: int = 0
     emphasis: Literal["normal", "raw", "smooth"] = "normal"
+    band: tuple[np.ndarray, np.ndarray] | None = None
+    dashed: bool = False
+    markers: bool = False
+
+
+@dataclass
+class Bars:
+    """Balken; bei Zeitachsen ist ``width`` in Tagen angegeben.
+
+    Attributes:
+        faded: Balken, die blass gezeichnet werden (z. B. geringe Abdeckung).
+    """
+
+    x: np.ndarray
+    y: np.ndarray
+    width: np.ndarray
+    label: str
+    slot: int = 0
+    faded: np.ndarray | None = None
+    faded_label: str = ""
 
 
 @dataclass
@@ -54,17 +93,79 @@ class ReferenceLine:
 
 
 @dataclass
+class VerticalLine:
+    """Senkrechte Markierung mit Beschriftung."""
+
+    x: float
+    label: str
+
+
+@dataclass
 class PlotSpec:
-    """Vollständige Beschreibung eines Plots."""
+    """Vollständige Beschreibung eines Diagramms.
+
+    Attributes:
+        x_kind: ``time`` (Werte sind UTC-Zeiten) oder ``number``.
+        x_scale: ``linear`` oder ``log``.
+        x_ticks: Feste Achsenbeschriftung als ``(position, text)``.
+        polar: Polardiagramm; ``x`` wird über ``polar_period`` auf den Vollkreis abgebildet,
+            ``polar_start`` liegt oben, gezählt wird im Uhrzeigersinn.
+        y_from_zero: y-Achse bei null beginnen.
+        note: Fußnote, etwa die Erklärung einer Fläche oder ein Testergebnis.
+    """
 
     title: str
     xlabel: str
     ylabel: str
     x_kind: Literal["time", "number"]
     lines: list[Line] = field(default_factory=list)
+    bars: list[Bars] = field(default_factory=list)
     bands: list[Band] = field(default_factory=list)
     references: list[ReferenceLine] = field(default_factory=list)
+    vertical_lines: list[VerticalLine] = field(default_factory=list)
+    x_scale: Literal["linear", "log"] = "linear"
+    x_ticks: list[tuple[float, str]] | None = None
+    x_limits: tuple[float, float] | None = None
+    polar: bool = False
+    polar_period: float = 24.0
+    polar_start: float = 0.0
+    y_from_zero: bool = True
+    note: str = ""
     tz: str = DEFAULT_TZ
+
+
+@dataclass
+class PanelSpec:
+    """Mehrere Diagramme im Raster. Bei ``share_y`` haben alle dieselbe y-Skala."""
+
+    title: str
+    panels: list[PlotSpec]
+    columns: int = 1
+    share_x: bool = True
+    share_y: bool = False
+    note: str = ""
+
+
+@dataclass
+class HeatmapSpec:
+    """Farbmatrix: Zeilen sind Kalendertage, Spalten Stunden des Tages.
+
+    Attributes:
+        values: Matrix Tage × Spalten, fehlende Werte NaN.
+        days: Beginn jedes Tages als UTC-Zeit (für die Datumsachse).
+        column_edges: Spaltengrenzen in Stunden.
+    """
+
+    title: str
+    values: np.ndarray
+    days: np.ndarray
+    column_edges: np.ndarray
+    xlabel: str
+    colorbar_label: str
+    tz: str = DEFAULT_TZ
+
+
+AnySpec = PlotSpec | PanelSpec | HeatmapSpec
 
 
 def _plot_values(series: Series, unit: str) -> np.ndarray:
@@ -82,6 +183,27 @@ def _rolling_mean(values: np.ndarray, step_h: float, hours: float) -> np.ndarray
         .mean()
         .to_numpy()
     )
+
+
+def _utc_naive(index: pd.DatetimeIndex) -> np.ndarray:
+    """Zeitpunkte als UTC ohne Zeitzonenangabe, so wie die Zeichenebene sie erwartet."""
+    return index.tz_convert("UTC").tz_localize(None).to_numpy()
+
+
+def _references(thresholds: tuple[float, ...], unit: str) -> list[ReferenceLine]:
+    lines = []
+    for limit in thresholds:
+        value = convert(limit, BQ_M3, unit)
+        lines.append(ReferenceLine(value, f"{value:g} {unit}"))
+    return lines
+
+
+def _check_count(count: int) -> None:
+    if count > MAX_SERIES:
+        raise RadonlabError(
+            f"Ein Plot zeigt höchstens {MAX_SERIES} Reihen unterscheidbar an;"
+            " teile sie auf mehrere Plots auf."
+        )
 
 
 def timeseries_spec(
@@ -109,11 +231,7 @@ def timeseries_spec(
     Raises:
         RadonlabError: Zu viele Reihen, oder Datum/Uhrzeit ohne Zeitanker.
     """
-    if len(series_list) > MAX_SERIES:
-        raise RadonlabError(
-            f"Ein Plot zeigt höchstens {MAX_SERIES} Reihen unterscheidbar an;"
-            " teile sie auf mehrere Plots auf."
-        )
+    _check_count(len(series_list))
     anchored = all(series.anchor is not None for series in series_list)
     if xaxis == "time" and not anchored:
         raise RadonlabError("Eine Datumsachse braucht bei jeder Reihe einen Start oder ein Ende.")
@@ -137,7 +255,7 @@ def timeseries_spec(
 
     for slot, series in enumerate(series_list):
         if is_time:
-            x = series.times.tz_localize(None).to_numpy()
+            x = _utc_naive(series.times)
         else:
             x = series.elapsed_h / (24.0 if xaxis == "days" else 1.0)
         y = _plot_values(series, unit)
@@ -155,7 +273,286 @@ def timeseries_spec(
             for first, stop in zip(edges[::2], edges[1::2], strict=True):
                 spec.bands.append(Band(x[first], x[stop - 1], tr("saturation", lang)))
 
-    for limit in thresholds:
-        value = convert(limit, BQ_M3, unit)
-        spec.references.append(ReferenceLine(value, f"{value:g} {unit}"))
+    spec.references = _references(thresholds, unit)
     return spec
+
+
+def _band_of(curve, band: str, unit: str) -> tuple[np.ndarray, np.ndarray] | None:
+    if band == "iqr":
+        low, high = curve.p25, curve.p75
+    elif band == "std":
+        low, high = curve.mean - curve.std, curve.mean + curve.std
+    elif band == "ci":
+        low, high = curve.ci_low, curve.ci_high
+    else:
+        return None
+    return convert(low, BQ_M3, unit), convert(high, BQ_M3, unit)
+
+
+def _p_text(p: float | None, lang: str) -> str:
+    return "" if p is None else f"p = {p:.3f} ({judge_p(p, lang)})"
+
+
+def profile_spec(
+    results: list[FoldResult],
+    stat: Literal["mean", "median"] = "mean",
+    band: Literal["auto", "iqr", "std", "ci", "none"] = "auto",
+    polar: bool = False,
+    clock: Literal[12, 24] = 24,
+    unit: str = BQ_M3,
+    thresholds: tuple[float, ...] = (),
+    y_from_zero: bool | None = None,
+    facet: bool = False,
+    lang: str = "de",
+) -> PlotSpec | PanelSpec:
+    """Beschreibt gefaltete Verläufe (Tages-, Wochen-, Zyklusverlauf).
+
+    Alle Ergebnisse müssen dieselbe Position haben. Sind es mehr Kurven als
+    :data:`MAX_SERIES` oder ist ``facet`` gesetzt, entsteht je Kurve ein eigenes Feld
+    (Kleinvielfache) mit gemeinsamer y-Skala.
+
+    Args:
+        results: Ergebnisse von :func:`~radonlab.analysis.fold.fold`.
+        stat: Gezeigte Lage: Mittelwert oder Median.
+        band: Fläche um die Kurve: mittlere 50 % der Werte (``iqr``), ± Standardabweichung,
+            95-%-Vertrauensbereich (``ci``) oder keine. ``auto`` zeigt bei bis zu zwei Kurven
+            die mittleren 50 %.
+        polar: Als Polardiagramm zeichnen.
+        clock: 12 legt im Polardiagramm die beiden Tageshälften übereinander (nur Tagesverlauf).
+        unit: Anzeigeeinheit.
+        thresholds: Bezugslinien in Bq/m³.
+        y_from_zero: y-Achse ab null; Standard: nur im Polardiagramm.
+        facet: Immer ein Feld je Kurve.
+        lang: Sprache.
+
+    Raises:
+        RadonlabError: Unterschiedliche Positionen oder 12-h-Uhr außerhalb eines Tagesverlaufs.
+    """
+    positions = {(result.spec.position, result.spec.period_h) for result in results}
+    if len(positions) != 1:
+        raise RadonlabError("Alle Verläufe eines Plots brauchen dieselbe Position.")
+    first = results[0]
+    axis = first.axis
+    if clock == 12 and (not polar or first.spec.position != "hour_of_day"):
+        raise RadonlabError("Die 12-h-Uhr gibt es nur im polaren Tagesverlauf.")
+
+    pairs = [(result, curve) for result in results for curve in result.curves]
+    lines_per_curve = 2 if clock == 12 else 1
+    if band == "auto":
+        band = "iqr" if len(pairs) * lines_per_curve <= 2 else "none"
+    from_zero = polar if y_from_zero is None else y_from_zero
+
+    title = axis.title
+    if first.spec.group != "all":
+        title += f" {tr('per_group', lang, group=tr('group_' + first.spec.group, lang))}"
+    if len(results) == 1:
+        title = f"{first.name}: {title}"
+
+    def make_spec() -> PlotSpec:
+        spec = PlotSpec(
+            title=title,
+            xlabel=axis.label,
+            ylabel=f"{tr('axis_radon', lang)} [{unit}]",
+            x_kind="number",
+            x_ticks=list(axis.ticks),
+            x_limits=(float(axis.edges[0]), float(axis.edges[-1])),
+            polar=polar,
+            polar_period=12.0 if clock == 12 else axis.period,
+            polar_start=float(axis.edges[0]),
+            y_from_zero=from_zero,
+            references=_references(thresholds, unit),
+        )
+        if clock == 12:
+            spec.x_ticks = [(float(hour), f"{hour}/{hour + 12}") for hour in range(0, 12, 3)]
+            spec.x_limits = (0.0, 12.0)
+        return spec
+
+    def add_curve(spec: PlotSpec, curve, slot: int, label: str, extra: str = "") -> None:
+        y = convert(getattr(curve, stat), BQ_M3, unit)
+        limits = _band_of(curve, band, unit)
+        x = axis.centers
+        if clock != 12:
+            spec.lines.append(Line(x, y, label + extra, slot, band=limits))
+            return
+        for half, dashed in ((x < 12, False), (x >= 12, True)):
+            part = None if limits is None else (limits[0][half], limits[1][half])
+            suffix = tr("pm" if dashed else "am", lang)
+            spec.lines.append(
+                Line(x[half] - (12 if dashed else 0), y[half], f"{label}, {suffix}{extra}",
+                     slot, band=part, dashed=dashed)
+            )
+
+    notes = []
+    if band != "none":
+        notes.append(tr(f"band_{band}", lang))
+    tested = [curve.p_value for _, curve in pairs if curve.p_value is not None]
+    if tested:
+        notes.append(tr("test_note", lang, n=first.permutations))
+
+    if facet or len(pairs) > MAX_SERIES:
+        panels = []
+        for result, curve in pairs:
+            panel = make_spec()
+            prefix = f"{result.name}: " if len(results) > 1 else ""
+            panel.title = f"{prefix}{curve.label}"
+            if curve.p_value is not None:
+                panel.title += f"  ·  {_p_text(curve.p_value, lang)}"
+            add_curve(panel, curve, 0, curve.label)
+            panels.append(panel)
+        columns = min(4, int(np.ceil(np.sqrt(len(panels)))))
+        return PanelSpec(
+            title=title, panels=panels, columns=columns, share_y=True, note="  ·  ".join(notes)
+        )
+
+    spec = make_spec()
+    for slot, (result, curve) in enumerate(pairs):
+        label = curve.label if len(results) == 1 else result.name
+        if len(results) > 1 and first.spec.group != "all":
+            label = f"{result.name}: {curve.label}"
+        extra = ""
+        if curve.p_value is not None and len(pairs) > 1:
+            extra = f" (p = {curve.p_value:.3f})"
+        add_curve(spec, curve, slot, label, extra)
+    if len(pairs) == 1 and pairs[0][1].p_value is not None:
+        curve = pairs[0][1]
+        span = f"{convert(curve.span, BQ_M3, unit):.1f} {unit}"
+        notes.insert(0, f"{tr('span', lang)} {span}, {_p_text(curve.p_value, lang)}")
+    spec.note = "  ·  ".join(notes)
+    return spec
+
+
+def means_spec(
+    tables: list[PeriodMeans],
+    unit: str = BQ_M3,
+    thresholds: tuple[float, ...] = (),
+    lang: str = "de",
+    tz: str = DEFAULT_TZ,
+) -> PlotSpec:
+    """Beschreibt Mittelwerte je Zeitraum.
+
+    Eine Reihe mit bis zu :data:`MAX_BARS` Zeiträumen wird als Balken gezeichnet, sonst als
+    Linie mit Punkten. Zeiträume mit weniger als 50 % Abdeckung erscheinen blass.
+    """
+    _check_count(len(tables))
+    freq = tables[0].freq
+    title = tr(f"title_means_{freq}", lang)
+    if len(tables) == 1:
+        title = f"{tables[0].name}: {title}"
+    spec = PlotSpec(
+        title=title,
+        xlabel=tr("axis_date", lang),
+        ylabel=f"{tr('axis_radon', lang)} [{unit}]",
+        x_kind="time",
+        references=_references(thresholds, unit),
+        tz=tz,
+    )
+    as_bars = len(tables) == 1 and len(tables[0].labels) <= MAX_BARS
+    for slot, table in enumerate(tables):
+        start, end = _utc_naive(table.start), _utc_naive(table.end)
+        middle = start + (end - start) / 2
+        y = convert(table.mean, BQ_M3, unit)
+        low = table.coverage < MIN_COVERAGE
+        if as_bars:
+            width = (end - start) / np.timedelta64(1, "D") * 0.86
+            spec.bars.append(
+                Bars(middle, y, width, table.name, slot, faded=low,
+                     faded_label=tr("low_coverage", lang))
+            )
+        else:
+            spec.lines.append(Line(middle, np.where(low, np.nan, y), table.name, slot,
+                                   markers=True))
+    return spec
+
+
+def heatmap_spec(
+    series: Series, unit: str = BQ_M3, tz: str = DEFAULT_TZ, lang: str = "de"
+) -> HeatmapSpec:
+    """Beschreibt eine Kalender-Heatmap: Zeilen sind Tage, Spalten Stunden (Ortszeit)."""
+    mids = series.local_mid_times(tz)
+    if mids is None:
+        raise RadonlabError(f"{series.name}: Die Heatmap braucht einen Start oder ein Ende.")
+    local = mids.tz_localize(None)
+    valid = series.valid_mask()
+    frame = pd.DataFrame(
+        {
+            "day": local.normalize()[valid],
+            "hour": np.asarray(local.hour)[valid],
+            "value": series.values_in(unit)[valid],
+        }
+    )
+    matrix = frame.pivot_table(index="day", columns="hour", values="value", aggfunc="mean")
+    days = pd.date_range(matrix.index.min(), matrix.index.max(), freq="D")
+    matrix = matrix.reindex(index=days, columns=range(24))
+    day_edges = days.append(pd.DatetimeIndex([days[-1] + pd.Timedelta(days=1)]))
+    utc_edges = day_edges.tz_localize(tz, ambiguous=True, nonexistent="shift_forward")
+    return HeatmapSpec(
+        title=f"{series.name}: {tr('title_heatmap', lang)}",
+        values=matrix.to_numpy(),
+        days=_utc_naive(utc_edges),
+        column_edges=np.arange(25, dtype=float),
+        xlabel=tr("axis_hour_of_day", lang),
+        colorbar_label=f"{tr('axis_radon', lang)} [{unit}]",
+        tz=tz,
+    )
+
+
+_PERIOD_TICKS_H = (1, 2, 3, 6, 12, 24, 48, 84, 168, 336, 720, 2160, 4320, 8760)
+
+
+def spectrum_spec(spectra: list[Spectrum], unit: str = BQ_M3, lang: str = "de") -> PlotSpec:
+    """Beschreibt Periodogramme: Amplitude über der Periode, logarithmische x-Achse."""
+    _check_count(len(spectra))
+    title = tr("title_spectrum", lang)
+    if len(spectra) == 1:
+        title = f"{spectra[0].name}: {title}"
+    low = min(float(spectrum.period_h[0]) for spectrum in spectra)
+    high = max(float(spectrum.period_h[-1]) for spectrum in spectra)
+    spec = PlotSpec(
+        title=title,
+        xlabel=f"{tr('axis_period', lang)}",
+        ylabel=f"{tr('axis_amplitude', lang)} [{unit}]",
+        x_kind="number",
+        x_scale="log",
+        x_ticks=[(float(t), format_hours(t)) for t in _PERIOD_TICKS_H if low <= t <= high],
+        x_limits=(low, high),
+        vertical_lines=[
+            VerticalLine(period, format_hours(period))
+            for period in REFERENCE_PERIODS_H
+            if low <= period <= high
+        ],
+    )
+    for slot, spectrum in enumerate(spectra):
+        spec.lines.append(
+            Line(spectrum.period_h, convert(spectrum.amplitude, BQ_M3, unit), spectrum.name, slot)
+        )
+    return spec
+
+
+def decomposition_spec(result: Decomposition, unit: str = BQ_M3, lang: str = "de") -> PanelSpec:
+    """Beschreibt eine Zerlegung als vier Felder untereinander mit gemeinsamer Zeitachse."""
+    x = _utc_naive(result.times)
+    parts = (
+        ("panel_data", result.data),
+        ("panel_trend", result.trend),
+        ("panel_seasonal", result.seasonal),
+        ("panel_remainder", result.remainder),
+    )
+    panels = []
+    for key, values in parts:
+        panels.append(
+            PlotSpec(
+                title=tr(key, lang),
+                xlabel=tr("axis_time", lang) if key == "panel_remainder" else "",
+                ylabel=unit,
+                x_kind="time",
+                lines=[Line(x, convert(values, BQ_M3, unit), tr(key, lang), 0)],
+                y_from_zero=key in ("panel_data", "panel_trend"),
+            )
+        )
+    shares = result.variance_shares()
+    return PanelSpec(
+        title=f"{result.name}: {tr('title_decompose', lang, period=format_hours(result.period_h))}",
+        panels=panels,
+        note=tr("share_line", lang, trend=shares["trend"], seasonal=shares["seasonal"],
+                rest=shares["rest"]),
+    )

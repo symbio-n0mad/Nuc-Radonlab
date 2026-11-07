@@ -12,6 +12,8 @@ from dataclasses import asdict, dataclass
 import numpy as np
 import pandas as pd
 
+from radonlab.analysis.fold import FoldSpec, fold
+from radonlab.analysis.periods import annual_mean_estimate
 from radonlab.core.errors import RadonlabError
 from radonlab.core.series import DEFAULT_TZ, Flag, Series
 
@@ -19,6 +21,8 @@ from radonlab.core.series import DEFAULT_TZ, Flag, Series
 #: und 3400 Bq/m³ (Einzelbereiche 0,29 bis 0,42). Das passt zu den Status-Ausgaben des Geräts.
 DEFAULT_SENSITIVITY_CPM_PER_PCI_L = 0.35
 NIGHT_HOURS = (22, 6)
+#: Durchläufe des Rotationstests für Tages- und Wochengang in der Übersicht.
+SUMMARY_PERMUTATIONS = 199
 
 
 @dataclass
@@ -67,6 +71,12 @@ class Summary:
     decorrelation_h: float | None
     night_day_ratio: float | None
     weekend_weekday_ratio: float | None
+    annual_mean: float | None = None
+    annual_months: int = 0
+    daily_span: float | None = None
+    daily_p: float | None = None
+    weekly_span: float | None = None
+    weekly_p: float | None = None
 
     def to_dict(self) -> dict:
         """Wörterbuch für die JSON-Ausgabe; Zeitpunkte als ISO-Text."""
@@ -184,6 +194,23 @@ def _time_of_week_ratios(series: Series, tz: str) -> tuple[float | None, float |
     return ratio(is_night, ~is_night), ratio(weekend, ~weekend)
 
 
+def pattern_strength(
+    series: Series, position: str, tz: str = DEFAULT_TZ, min_days: float = 2.0
+) -> tuple[float | None, float | None]:
+    """Spanne und p-Wert eines Tages- oder Wochengangs, siehe :mod:`radonlab.analysis.fold`.
+
+    Returns:
+        ``(spanne, p)``; beides ``None`` ohne Zeitanker oder bei weniger als ``min_days``.
+    """
+    if series.anchor is None or series.duration_h < 24 * min_days:
+        return None, None
+    try:
+        curve = fold(series, FoldSpec(position), tz, permutations=SUMMARY_PERMUTATIONS).curves[0]
+    except RadonlabError:
+        return None, None
+    return curve.span, curve.p_value
+
+
 def summarize(
     series: Series,
     slope_window_h: float = 3.0,
@@ -192,6 +219,9 @@ def summarize(
     tz: str = DEFAULT_TZ,
 ) -> Summary:
     """Berechnet alle Kennzahlen.
+
+    Tages- und Wochengang werden mit dem Rotationstest bewertet (199 Durchläufe), das
+    Jahresmittel nur bei ausreichender Abdeckung aller Monate geschätzt.
 
     Args:
         series: Messreihe. Für Sättigung vorher
@@ -239,6 +269,9 @@ def summarize(
 
     rise_at, rise_at_h = slope_time(rise)
     fall_at, fall_at_h = slope_time(fall)
+    annual = annual_mean_estimate(series, tz)
+    daily_span, daily_p = pattern_strength(series, "hour_of_day", tz, min_days=2)
+    weekly_span, weekly_p = pattern_strength(series, "day_of_week", tz, min_days=14)
 
     return Summary(
         name=series.name,
@@ -285,4 +318,10 @@ def summarize(
         ),
         night_day_ratio=night_day,
         weekend_weekday_ratio=weekend_weekday,
+        annual_mean=annual.value,
+        annual_months=annual.months,
+        daily_span=daily_span,
+        daily_p=daily_p,
+        weekly_span=weekly_span,
+        weekly_p=weekly_p,
     )

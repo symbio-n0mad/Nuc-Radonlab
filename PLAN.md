@@ -2,7 +2,7 @@
 
 Arbeitstitel `radonlab`. Der Name `radoneye` ist schon durch das Bluetooth-Modul belegt.
 
-Stand: 2026-11-07. E0, E1 und die E1-Nacharbeit sind fertig. Als Nächstes folgt E2.
+Stand: 2026-11-07. E0, E1, die E1-Nacharbeit und E2 sind fertig. Als Nächstes folgt E3.
 
 ## 1. Was die Sichtung ergeben hat
 
@@ -299,7 +299,15 @@ Sättigung erfasst auch flackernde Werte, RD200-Grenze 3696 Bq/m³ gilt automati
 mit `#` werden gelesen, Empfindlichkeit 0,35, das Ende ist vorrangiger Zeitanker. Der Schutzabstand
 zur Sättigung gehört zu den Fits und kommt in E6.
 
-### E2: Zeitliche Muster
+### E2: Zeitliche Muster (erledigt)
+
+Umgesetzt wie unten beschrieben, mit zwei Abweichungen: Der Signifikanztest verdreht jeden Zyklus
+einzeln gegen den Kalender (Rotationstest). Die zuerst geplante Verschiebung der ganzen Reihe
+kann ein echtes Muster nicht erkennen. Das Periodogramm rechnet per FFT statt Lomb-Scargle, weil
+die Daten gleichmäßig getaktet sind; Lücken werden überbrückt und ihr Anteil angezeigt. Die
+Kennzahl „dominante Periode“ ist ersetzt durch Tages- und Wochengang mit p-Wert, weil das
+Periodogramm Obertöne meldet. Gruppierung nach Tagebuch-Ereignissen folgt mit dem Tagebuch in E4.
+
 - Faltung mit zwei frei kombinierbaren Einstellungen:
   - **Position im Zyklus (x-Achse):** Stunde im Tag, Tag in der Woche, Tag im Monat,
     Woche im Jahr, Monat im Jahr, Stunde in der Woche, oder frei: Periode und Bin-Breite

@@ -1,4 +1,9 @@
-"""Kommandozeile: ``radonlab info`` und ``radonlab plot``."""
+"""Kommandozeile von radonlab.
+
+Befehle: ``info`` (Kennzahlen), ``plot`` (Zeitverlauf), ``profile`` (Tages-, Wochen- oder
+Zyklusverlauf), ``means`` (Mittel je Zeitraum), ``heatmap``, ``spectrum`` (Periodogramm) und
+``decompose`` (Zerlegung). ``radonlab BEFEHL --help`` zeigt alle Optionen.
+"""
 
 from __future__ import annotations
 
@@ -10,19 +15,33 @@ from pathlib import Path
 import pandas as pd
 
 from radonlab import __version__
+from radonlab.analysis.fold import DEFAULT_PERMUTATIONS, GROUPS, POSITIONS
+from radonlab.analysis.periods import FREQUENCIES
 from radonlab.analysis.saturation import DEFAULT_MIN_RUN, mark_saturation
 from radonlab.analysis.stats import summarize
+from radonlab.cli.patterns import HANDLERS, emit
 from radonlab.cli.report import format_table
+from radonlab.core.durations import parse_duration_h
 from radonlab.core.errors import RadonlabError
 from radonlab.core.series import DEFAULT_TZ, Series, TimeAnchor, localize
 from radonlab.core.units import BQ_M3, PCI_L, normalize_unit
 from radonlab.io.loader import load
-from radonlab.plotting import mpl
 from radonlab.plotting.spec import timeseries_spec
 
 
 def _thresholds(text: str) -> tuple[float, ...]:
     return tuple(float(part) for part in text.split(",") if part.strip())
+
+
+#: Befehle, die Kalenderzeit brauchen und ohne Zeitanker nicht rechnen können.
+NEEDS_ANCHOR = {"profile", "means", "heatmap", "decompose"}
+
+
+def _duration(text: str) -> float:
+    try:
+        return parse_duration_h(text)
+    except RadonlabError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -64,7 +83,15 @@ def _build_parser() -> argparse.ArgumentParser:
         help=f"Gleiche Werte in Folge, ab denen Sättigung gilt (Standard: {DEFAULT_MIN_RUN})",
     )
 
-    parser = argparse.ArgumentParser(prog="radonlab", description=__doc__)
+    output = argparse.ArgumentParser(add_help=False)
+    output.add_argument(
+        "-o", "--output", type=Path,
+        help="Ausgabedatei (.pdf, .png, .svg). Ohne Angabe öffnet sich ein Fenster.",
+    )
+
+    parser = argparse.ArgumentParser(
+        prog="radonlab", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -75,11 +102,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     info.add_argument("--json", action="store_true", help="Ausgabe als JSON")
 
-    plot = commands.add_parser("plot", parents=[common], help="Zeitverlauf zeichnen")
-    plot.add_argument(
-        "-o", "--output", type=Path,
-        help="Ausgabedatei (.pdf, .png, .svg). Ohne Angabe öffnet sich ein Fenster.",
-    )
+    plot = commands.add_parser("plot", parents=[common, output], help="Zeitverlauf zeichnen")
     plot.add_argument(
         "--xaxis", choices=["auto", "time", "hours", "days"], default="auto",
         help="x-Achse: Datum oder relative Messdauer",
@@ -90,6 +113,59 @@ def _build_parser() -> argparse.ArgumentParser:
     plot.add_argument(
         "--separate", action="store_true", help="Je Datei ein eigener Plot statt Überlagerung",
     )
+
+    profile = commands.add_parser(
+        "profile", parents=[common, output],
+        help="Tages-, Wochen- oder Zyklusverlauf (Faltung)",
+        description="Faltet die Messwerte nach ihrer Lage im Zyklus. Beispiele: "
+        "'--position day_of_week' (Wochenverlauf), '--position hour_of_day --group month' "
+        "(Tagesverlauf je Monat), '--position custom --period 10d' (10-Tage-Rhythmus).",
+    )
+    profile.add_argument("--position", choices=POSITIONS, default="hour_of_day",
+                         help="Lage im Zyklus, also die x-Achse (Standard: hour_of_day)")
+    profile.add_argument("--group", choices=GROUPS, default="all",
+                         help="Eine Kurve je Gruppe (Standard: all)")
+    profile.add_argument("--period", type=_duration, metavar="DAUER",
+                         help="Länge einer freien Periode, z. B. 10d, 36h, 2w")
+    profile.add_argument("--bin", type=_duration, metavar="DAUER",
+                         help="Bin-Breite für stundenbasierte Positionen, z. B. 2h oder 1d")
+    profile.add_argument("--origin", metavar="ZEIT",
+                         help="Beginn des ersten Zyklus einer freien Periode"
+                              " (Standard: Messbeginn)")
+    profile.add_argument("--stat", choices=["mean", "median"], default="mean",
+                         help="Gezeigte Lage (Standard: mean)")
+    profile.add_argument("--band", choices=["auto", "iqr", "std", "ci", "none"], default="auto",
+                         help="Fläche um die Kurve: iqr = mittlere 50 %%, std, ci = 95-%%-"
+                              "Vertrauensbereich (Standard: auto)")
+    profile.add_argument("--polar", action="store_true", help="Als Polardiagramm zeichnen")
+    profile.add_argument("--clock", type=int, choices=[12, 24], default=24,
+                         help="12 legt im polaren Tagesverlauf beide Tageshälften übereinander")
+    profile.add_argument("--zero", action=argparse.BooleanOptionalAction, default=None,
+                         help="y-Achse ab null (Standard: nur polar)")
+    profile.add_argument("--facet", action="store_true", help="Je Kurve ein eigenes Feld")
+    profile.add_argument("--permutations", type=int, default=DEFAULT_PERMUTATIONS, metavar="N",
+                         help=f"Durchläufe des Rotationstests, 0 = aus "
+                              f"(Standard: {DEFAULT_PERMUTATIONS})")
+    profile.add_argument("--csv", type=Path, metavar="DATEI", help="Zahlen als CSV speichern")
+
+    means = commands.add_parser("means", parents=[common, output],
+                                help="Mittelwerte je Tag, Woche, Monat oder Jahr")
+    means.add_argument("--by", choices=list(FREQUENCIES), default="month",
+                       help="Zeitraum (Standard: month)")
+    means.add_argument("--csv", type=Path, metavar="DATEI", help="Zahlen als CSV speichern")
+
+    commands.add_parser("heatmap", parents=[common, output],
+                        help="Farbmatrix: Datum gegen Uhrzeit")
+
+    spectrum = commands.add_parser("spectrum", parents=[common, output],
+                                   help="Periodogramm: welche Perioden stecken in den Daten?")
+    spectrum.add_argument("--max-period", type=_duration, metavar="DAUER",
+                          help="Längste gezeigte Periode (Standard: halbe Messdauer)")
+
+    decomposition = commands.add_parser("decompose", parents=[common, output],
+                                        help="Zerlegung in Trend, periodischen Anteil und Rest")
+    decomposition.add_argument("--period", type=_duration, default=24.0, metavar="DAUER",
+                               help="Periode, z. B. 24h oder 1w (Standard: 24h)")
     return parser
 
 
@@ -125,6 +201,11 @@ def _prepare(path: Path, anchor: TimeAnchor | None, args: argparse.Namespace) ->
         series = series.crop(start, end)
     for note in series.notes:
         print(f"Hinweis: {series.name}: {note}", file=sys.stderr)
+    if args.command in NEEDS_ANCHOR and series.anchor is None:
+        raise RadonlabError(
+            f"{series.name}: Dieser Befehl braucht die Uhrzeit der Messung."
+            " Gib --end oder --start an."
+        )
     return series
 
 
@@ -139,15 +220,6 @@ def _load_all(args: argparse.Namespace) -> tuple[list[Series], bool]:
             print(f"Fehler: {error}", file=sys.stderr)
             failed = True
     return loaded, failed
-
-
-def _unique_path(path: Path) -> Path:
-    """Hängt eine Nummer an, damit nichts überschrieben wird."""
-    candidate, number = path, 1
-    while candidate.exists():
-        candidate = path.with_stem(f"{path.stem}_{number}")
-        number += 1
-    return candidate
 
 
 def _run_info(args: argparse.Namespace, series_list: list[Series]) -> None:
@@ -167,15 +239,7 @@ def _run_plot(args: argparse.Namespace, series_list: list[Series]) -> None:
         spec = timeseries_spec(
             group, args.unit, args.tz, args.xaxis, args.thresholds, args.smooth, args.lang
         )
-        if args.output is None:
-            mpl.show(spec)
-            continue
-        path = args.output
-        if len(groups) > 1:
-            path = path.with_stem(f"{path.stem}_{group[0].name}")
-        path = _unique_path(path)
-        mpl.save(spec, path)
-        print(path)
+        emit(spec, args, group[0].name if len(groups) > 1 else None)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -183,8 +247,9 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
         series_list, failed = _load_all(args)
+        handlers = {"info": _run_info, "plot": _run_plot, **HANDLERS}
         if series_list:
-            (_run_info if args.command == "info" else _run_plot)(args, series_list)
+            handlers[args.command](args, series_list)
     except RadonlabError as error:
         print(f"Fehler: {error}", file=sys.stderr)
         return 1
