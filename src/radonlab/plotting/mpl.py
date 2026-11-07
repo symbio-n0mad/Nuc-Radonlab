@@ -92,7 +92,8 @@ def _draw_lines(spec: PlotSpec, axes, theme: Theme) -> None:
             x, y, color=color, linewidth=width if line.width is None else line.width,
             label=line.label or None, zorder=3,
             linestyle=(0, (4, 2)) if line.dashed else (0, (1, 2)) if line.dotted else "-",
-            marker="o" if line.markers else None, markersize=4,
+            marker="o" if line.markers else None,
+            markersize=4 if np.size(x) < 200 else 2,
         )
 
 
@@ -117,7 +118,7 @@ def _draw_references(spec: PlotSpec, axes, theme: Theme) -> None:
     last_label_y = None
     for reference in sorted(spec.references, key=lambda item: item.y, reverse=True):
         # Eine Bezugslinie weit über den Daten würde die Kurve nur stauchen.
-        if reference.y > 1.25 * highest:
+        if reference.y > 0 and reference.y > 1.25 * highest:
             continue
         if spec.polar:
             circle = np.linspace(0, _FULL_CIRCLE, 200)
@@ -148,8 +149,12 @@ def _draw_axes(spec: PlotSpec, axes, theme: Theme) -> None:
     for band in spec.bands:
         label = None if band.label in shown else band.label
         shown.add(band.label)
-        axes.axvspan(band.x0, band.x1, color=theme.band, alpha=0.8, label=label, zorder=1,
-                     linewidth=0)
+        if band.slot is None:
+            axes.axvspan(band.x0, band.x1, color=theme.band, alpha=0.8, label=label, zorder=1,
+                         linewidth=0)
+        else:
+            axes.axvspan(band.x0, band.x1, color=theme.series[band.slot], alpha=0.08,
+                         label=label, zorder=1, linewidth=0)
 
     _draw_references(spec, axes, theme)
 
@@ -160,6 +165,8 @@ def _draw_axes(spec: PlotSpec, axes, theme: Theme) -> None:
 
     if spec.x_scale == "log":
         axes.set_xscale("log")
+    if spec.y_scale == "log":
+        axes.set_yscale("log")
     if spec.x_ticks:
         positions = [position for position, _ in spec.x_ticks]
         labels = [text for _, text in spec.x_ticks]
@@ -188,7 +195,7 @@ def _draw_axes(spec: PlotSpec, axes, theme: Theme) -> None:
         axes.margins(x=0.02)  # Randpunkte nicht abschneiden
     elif not spec.bars:
         axes.margins(x=0)
-    if spec.y_from_zero:
+    if spec.y_from_zero and spec.y_scale == "linear":
         axes.set_ylim(bottom=0)
     axes.set_xlabel(spec.xlabel, color=theme.muted, fontsize=9)
     axes.set_ylabel(spec.ylabel, color=theme.muted, fontsize=9)
@@ -238,10 +245,13 @@ def _draw_panels(spec: PanelSpec, figure: Figure, theme: Theme) -> None:
     grid = figure.subplots(
         rows, spec.columns, squeeze=False, sharex=spec.share_x and not polar,
         sharey=spec.share_y, subplot_kw={"projection": "polar"} if polar else None,
+        gridspec_kw={"height_ratios": spec.heights} if spec.heights else None,
     )
     for axes, panel in zip(grid.flat, spec.panels, strict=False):
         _draw_axes(panel, axes, theme)
         axes.set_title(panel.title, color=theme.text, fontsize=9, loc="left")
+        if panel.legend:
+            axes.legend(loc="upper right", frameon=False, fontsize=8, labelcolor=theme.muted)
         if not polar:
             axes.label_outer()
     for axes in list(grid.flat)[len(spec.panels):]:

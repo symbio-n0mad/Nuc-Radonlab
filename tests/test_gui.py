@@ -192,3 +192,37 @@ def test_language_and_theme_switch(qtbot, window, settings):
     settings.set("unit", "pCi/L")
     window.plot_view.refresh()
     assert "pCi/L" in window.plot_view.item.getAxis("left").labelText
+
+
+def test_decay_tab_and_mouse_window(qtbot, window):
+    from radonlab.gui.analysis_tabs import DecayTab
+
+    window.workspace.set_current(window.workspace.entries()[1].key)
+    tab = next(tab for tab in window.analysis_tabs if isinstance(tab, DecayTab))
+    window.tabs.setCurrentWidget(tab)
+    qtbot.waitUntil(lambda: tab.spec is not None, timeout=TIMEOUT)
+    assert "78.9" in tab.summary.text() and tab.selector is not None
+    tab.volume.setText("4.5")
+    tab._window_selected(200.4, 700.2)
+    assert (tab.start.text(), tab.end.text()) == ("200", "700")
+    qtbot.waitUntil(lambda: "200 h bis 700 h" in tab.summary.text(), timeout=TIMEOUT)
+    assert "Leckfluss" in tab.summary.text()
+    tab.reset_window()
+    assert tab.start.text() == ""
+
+
+def test_shift_drag_marks_range_and_enables_actions(window):
+    assert not window.act_exclude.isEnabled()
+    window.plot_view._region_drawn(10.0, 5.0)
+    assert window.plot_view.region.isVisible()
+    assert sorted(window.plot_view.region.getRegion()) == [5.0, 10.0]
+    assert window.act_exclude.isEnabled() and window.act_select.isChecked()
+    assert window.plot_view.region_hint.isVisible()
+    window.act_hide_region.trigger()
+    assert not window.plot_view.region.isVisible() and not window.act_exclude.isEnabled()
+
+
+def test_docs_location():
+    from radonlab.gui.main_window import docs_index
+
+    assert docs_index().parts[-4:] == ("docs", "_build", "html", "index.html")

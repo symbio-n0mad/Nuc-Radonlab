@@ -50,6 +50,15 @@ Zeitliche Muster
 
 Mehr dazu unter :doc:`muster`.
 
+Halbwertszeit
+-------------
+
+.. code-block:: bash
+
+   radonlab decay HWZ-hermetisch-Fass.txt --volume 4.5 --wall 3 --ambient 100
+
+Mehr dazu unter :doc:`physik`.
+
 Zeitachse angeben
 -----------------
 

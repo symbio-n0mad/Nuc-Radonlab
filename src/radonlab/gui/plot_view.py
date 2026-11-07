@@ -5,8 +5,8 @@ Bedienung mit der Maus:
 * Mausrad: zoomen, linke Taste ziehen: verschieben, rechte Taste ziehen: Achsen strecken
 * Die y-Achse passt sich beim Verschieben an den sichtbaren Ausschnitt an.
 * Das Fadenkreuz zeigt Zeitpunkt und Werte aller Reihen unter dem Mauszeiger.
-* Mit „Bereich wählen“ erscheint ein verschiebbarer Bereich für Ausschließen, Aussparen
-  und Zoomen.
+* **Umschalt + Ziehen** markiert einen Bereich. Seine Ränder lassen sich verschieben, ein
+  Rechtsklick hinein öffnet die Aktionen (Ausschließen, Aussparen, Zoomen), Esc blendet ihn aus.
 """
 
 from __future__ import annotations
@@ -36,14 +36,47 @@ def entry_color(entry: Entry, theme: Theme) -> str:
     return entry.style.color or theme.series[entry.slot]
 
 
+class _SelectViewBox(pg.ViewBox):
+    """Ansicht, in der Umschalt + Ziehen einen Bereich markiert statt zu verschieben."""
+
+    region_drawn = Signal(float, float)
+
+    def mouseDragEvent(self, event, axis=None) -> None:  # noqa: N802 - Qt-Namensschema
+        shift = event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+        if event.button() == Qt.MouseButton.LeftButton and shift:
+            event.accept()
+            start = self.mapSceneToView(event.buttonDownScenePos()).x()
+            current = self.mapSceneToView(event.scenePos()).x()
+            self.region_drawn.emit(start, current)
+            return
+        super().mouseDragEvent(event, axis)
+
+
+class _Region(pg.LinearRegionItem):
+    """Markierter Bereich; ein Rechtsklick hinein fordert das Aktionsmenü an."""
+
+    menu_requested = Signal(object)
+
+    def mouseClickEvent(self, event) -> None:  # noqa: N802 - Qt-Namensschema
+        if event.button() == Qt.MouseButton.RightButton:
+            event.accept()
+            self.menu_requested.emit(event.screenPos().toPoint())
+            return
+        super().mouseClickEvent(event)
+
+
 class TimeSeriesView(QWidget):
     """Zeitverlauf mit Fadenkreuz, Grenzwertlinien, Sättigung und Bereichsauswahl.
 
     Signale:
         cursor_text(str): Text zur Mausposition für die Statusleiste.
+        region_visibility(bool): Der markierte Bereich wurde ein- oder ausgeblendet.
+        region_menu(QPoint): Rechtsklick in den Bereich, an dieser Bildschirmposition.
     """
 
     cursor_text = Signal(str)
+    region_visibility = Signal(bool)
+    region_menu = Signal(object)
 
     def __init__(self, workspace: Workspace, settings: Settings, parent=None) -> None:
         super().__init__(parent)
@@ -55,24 +88,31 @@ class TimeSeriesView(QWidget):
         self._drawn: list[tuple[Entry, np.ndarray, np.ndarray]] = []
         self._items: list = []
 
-        self.plot = pg.PlotWidget()
+        self.view_box = _SelectViewBox()
+        self.plot = pg.PlotWidget(viewBox=self.view_box)
         self.item = self.plot.getPlotItem()
         self.item.showGrid(x=False, y=True, alpha=0.25)
         self.item.getViewBox().setAutoVisible(y=True)
         self.legend = self.item.addLegend(offset=(10, 6))
         self.crosshair = pg.InfiniteLine(angle=90, movable=False)
         self.item.addItem(self.crosshair, ignoreBounds=True)
-        self.region = pg.LinearRegionItem()
+        self.region = _Region()
         self.region.setZValue(10)
         self.region.hide()
         self.item.addItem(self.region, ignoreBounds=True)
+        self.region.menu_requested.connect(self.region_menu)
+        self.view_box.region_drawn.connect(self._region_drawn)
 
         self.banner = QLabel()
         self.banner.setWordWrap(True)
         self.banner.hide()
+        self.region_hint = QLabel()
+        self.region_hint.setWordWrap(True)
+        self.region_hint.hide()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.banner)
+        layout.addWidget(self.region_hint)
         layout.addWidget(self.plot)
 
         self._proxy = pg.SignalProxy(self.plot.scene().sigMouseMoved, rateLimit=30,
@@ -273,7 +313,20 @@ class TimeSeriesView(QWidget):
             low, high = self.item.getViewBox().viewRange()[0]
             third = (high - low) / 3
             self.region.setRegion((low + third, high - third))
+        self._set_region_visible(visible)
+
+    def _set_region_visible(self, visible: bool) -> None:
+        changed = visible != self.region.isVisible()
         self.region.setVisible(visible)
+        self.region_hint.setText(tr("region_hint", self.settings.language))
+        self.region_hint.setVisible(visible)
+        if changed:
+            self.region_visibility.emit(visible)
+
+    def _region_drawn(self, start: float, end: float) -> None:
+        """Umschalt + Ziehen: Bereich folgt der Maus."""
+        self.region.setRegion((min(start, end), max(start, end)))
+        self._set_region_visible(True)
 
     def selection_mask(self, entry: Entry) -> np.ndarray | None:
         """Wahr für Werte einer Reihe im gewählten Bereich, ``None`` ohne Bereich."""

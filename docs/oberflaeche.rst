@@ -32,6 +32,9 @@ die Darstellung: Name, Farbe, Linienstärke, Linienart.
    „gesamt“ werden alle sichtbaren Reihen verglichen, sonst gilt die ausgewählte.
 ``Zeiträume``, ``Heatmap``, ``Periodogramm``, ``Zerlegung``
    Wie die gleichnamigen Befehle der Kommandozeile.
+``Halbwertszeit``
+   Abklingversuch der ausgewählten Reihe mit Fit, Fenster per Maus und Dichtigkeit, siehe
+   :doc:`physik`.
 ``Vergleich``
    Die Kennzahlen aller sichtbaren Reihen nebeneinander.
 
@@ -51,8 +54,10 @@ Der Verlauf mit der Maus
 Bereiche
 --------
 
-**Bereich wählen** (Strg+R) blendet einen verschiebbaren Bereich ein. Seine Ränder lassen sich
-ziehen. Dann:
+**Umschalt + Ziehen** im Verlauf markiert einen Bereich. Alternativ blendet **Bereich ▾ → Bereich
+wählen** (Strg+R) einen ein. Seine Ränder lassen sich ziehen. Ein **Rechtsklick in den Bereich**
+zeigt, was man damit tun kann; dieselben Punkte stehen im Knopf **Bereich ▾**. **Esc** blendet den
+Bereich aus.
 
 ``Ausschließen``
    Die Werte der ausgewählten Reihe in diesem Bereich zählen nicht mehr für Kennzahlen und
@@ -74,6 +79,12 @@ Einstellungen
 Im Menü **Ansicht**: Einheit (Bq/m³ oder pCi/L), Farbschema (wie System, hell, dunkel), Sprache
 (Deutsch, Englisch) und die Grenzwertlinien. Die Einstellungen und die Fensteraufteilung bleiben
 beim nächsten Start erhalten.
+
+Dokumentation
+-------------
+
+**Hilfe → Dokumentation** (F1) öffnet diese Doku im Browser. Ist sie noch nicht gebaut, baut die
+Oberfläche sie zuerst; dafür muss Sphinx installiert sein (``pip install -e ".[docs]"``).
 
 Export
 ------

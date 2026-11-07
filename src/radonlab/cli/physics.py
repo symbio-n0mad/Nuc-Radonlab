@@ -1,0 +1,86 @@
+"""Befehl ``decay``: Halbwertszeit und Dichtigkeit aus einem Abklingversuch."""
+
+from __future__ import annotations
+
+import argparse
+
+from radonlab.core.i18n import tr
+from radonlab.core.series import Series
+from radonlab.core.units import BQ_M3, convert
+from radonlab.physics.decay import DecayOptions, DecayResult, fit_decay
+from radonlab.physics.leak import LeakResult, leak_from_decay
+from radonlab.plotting.spec import decay_spec
+
+
+def describe_decay(decay: DecayResult, leak: LeakResult | None, unit: str, lang: str,
+                   wall_mm: float | None = None) -> list[str]:
+    """Ergebnis als Textzeilen, wie in Kommandozeile und Oberfläche gezeigt."""
+    def conc(value: float) -> float:
+        return float(convert(value, BQ_M3, unit))
+
+    mode = tr("window_auto" if decay.auto_start and decay.auto_end else "window_manual", lang)
+    lines = [
+        tr("half_life_line", lang, t=decay.half_life_h, stat=decay.half_life_sigma,
+           win=decay.half_life_window_sigma),
+        tr("radon_ratio_line", lang, ratio=decay.ratio_to_radon),
+        tr("window_line", lang, start=decay.start_h, end=decay.end_h, n=decay.n_points,
+           mode=mode),
+    ]
+    if decay.offset_mode == "free":
+        lines.append(tr("offset_free_line", lang, b=conc(decay.offset),
+                        sb=conc(decay.offset_sigma), unit=unit))
+    else:
+        lines.append(tr("offset_fixed_line", lang, b=conc(decay.offset), unit=unit))
+    if decay.thoron_amplitude:
+        lines.append(tr("thoron_line", lang, a=conc(decay.thoron_amplitude), unit=unit))
+    lines.append(tr("fit_quality_line", lang, chi=decay.chi2_red))
+    if leak is not None:
+        lines.append(f"{tr('leak_title', lang)}:")
+        if leak.detected:
+            lines.append("  " + tr("leak_rate_line", lang, l=leak.lambda_leak,
+                                   s=leak.lambda_leak_sigma, share=leak.leak_share,
+                                   tl=leak.leak_half_life_h))
+        else:
+            lines.append("  " + tr("leak_none_line", lang, u=leak.upper_limit))
+        if leak.flow_l_per_h is not None:
+            lines.append("  " + tr("leak_flow_line", lang, q=leak.flow_l_per_h,
+                                   k=leak.area_over_length_mm))
+            if leak.hole_diameter_mm is not None and wall_mm is not None:
+                lines.append("  " + tr("leak_hole_line", lang, d=leak.hole_diameter_mm,
+                                       w=wall_mm))
+        elif leak.detected:
+            lines.append("  " + tr("leak_needs_volume", lang))
+        if leak.offset_from_leak is not None:
+            lines.append("  " + tr("leak_offset_line", lang, bl=conc(leak.offset_from_leak),
+                                   br=conc(leak.offset_rest), e=leak.source_per_volume,
+                                   unit=unit))
+    lines.append(f"{tr('checks_title', lang)}:")
+    for check in decay.checks:
+        lines.append(f"  [{tr('verdict_' + check.verdict, lang)}] {check.message}")
+    return lines
+
+
+def options_from_args(args: argparse.Namespace) -> DecayOptions:
+    """Übersetzt Kommandozeilen-Optionen in :class:`DecayOptions`."""
+    offset = args.offset if args.offset in ("free", "zero") else float(args.offset)
+    if not isinstance(offset, str):
+        offset = float(convert(offset, args.unit, BQ_M3))
+    return DecayOptions(start_h=args.fit_start, end_h=args.fit_end, guard_h=args.guard,
+                        snr_end=args.snr, offset=offset, thoron=args.thoron,
+                        thoron_fraction=args.thoron_fraction)
+
+
+def run_decay(args: argparse.Namespace, series_list: list[Series]) -> None:
+    """Fit, Text und Plot je Messreihe."""
+    from radonlab.cli.patterns import emit
+
+    for series in series_list:
+        decay = fit_decay(series, options_from_args(args))
+        ambient = None if args.ambient is None else float(convert(args.ambient, args.unit,
+                                                                  BQ_M3))
+        leak = leak_from_decay(decay, args.volume, args.wall, ambient, args.diffusion)
+        print(f"{series.name}:")
+        print("\n".join("  " + line for line in describe_decay(decay, leak, args.unit,
+                                                               args.lang, args.wall)))
+        spec = decay_spec(series, decay, args.unit, args.lang, log=args.log)
+        emit(spec, args, series.name if len(series_list) > 1 else None)

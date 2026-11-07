@@ -145,3 +145,22 @@ def test_info_shows_patterns(data_dir, capsys):
 def test_bad_duration_is_rejected(data_dir, capsys):
     with pytest.raises(SystemExit):
         main(["profile", str(data_dir / "messwerte_buero.txt"), "--period", "zehn"])
+
+
+def test_decay_command(data_dir, tmp_path, capsys):
+    target = tmp_path / "decay.png"
+    args = ["decay", str(data_dir / "HWZ-hermetisch-Fass.txt"), "--volume", "4.5", "--wall", "3",
+            "--ambient", "100", "-o", str(target)]
+    assert main(args) == 0
+    output = capsys.readouterr().out
+    assert "Scheinbare Halbwertszeit: 78.9" in output and "Lochdurchmesser" not in output
+    assert "runden Loch" in output
+    assert target.stat().st_size > 1000
+
+
+def test_decay_command_manual_window_and_fixed_offset(data_dir, tmp_path, capsys):
+    args = ["decay", str(data_dir / "HWZ-hermetisch-Fass.txt"), "--fit-start", "200",
+            "--fit-end", "30d", "--offset", "30", "--no-log", "-o", str(tmp_path / "d.png")]
+    assert main(args) == 0
+    output = capsys.readouterr().out
+    assert "200 h bis 720 h" in output and "(fest)" in output

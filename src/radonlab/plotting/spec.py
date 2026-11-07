@@ -27,6 +27,7 @@ from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import judge_p, tr
 from radonlab.core.series import DEFAULT_TZ, Flag, Series
 from radonlab.core.units import BQ_M3, convert
+from radonlab.physics.decay import DecayResult
 
 #: Feste Farbzuordnung. Reihenfolge ist auf Farbfehlsichtigkeit geprüft, daher nie zyklisch.
 SERIES_COLORS = (
@@ -96,6 +97,7 @@ class Band:
     x0: object
     x1: object
     label: str
+    slot: int | None = None
 
 
 @dataclass
@@ -138,6 +140,7 @@ class PlotSpec:
     references: list[ReferenceLine] = field(default_factory=list)
     vertical_lines: list[VerticalLine] = field(default_factory=list)
     x_scale: Literal["linear", "log"] = "linear"
+    y_scale: Literal["linear", "log"] = "linear"
     x_ticks: list[tuple[float, str]] | None = None
     x_limits: tuple[float, float] | None = None
     polar: bool = False
@@ -146,6 +149,7 @@ class PlotSpec:
     y_from_zero: bool = True
     note: str = ""
     tz: str = DEFAULT_TZ
+    legend: bool = False
 
 
 @dataclass
@@ -158,6 +162,7 @@ class PanelSpec:
     share_x: bool = True
     share_y: bool = False
     note: str = ""
+    heights: tuple[float, ...] | None = None
 
 
 @dataclass
@@ -573,4 +578,60 @@ def decomposition_spec(result: Decomposition, unit: str = BQ_M3, lang: str = "de
         panels=panels,
         note=tr("share_line", lang, trend=shares["trend"], seasonal=shares["seasonal"],
                 rest=shares["rest"]),
+    )
+
+
+def decay_spec(series: Series, result: DecayResult, unit: str = BQ_M3, lang: str = "de",
+               log: bool = True) -> PanelSpec:
+    """Beschreibt einen Abklingversuch: Messwerte mit Fit und darunter die Abweichungen.
+
+    Mit ``log`` ist die y-Achse logarithmisch. Ein reiner Zerfall wird dann zur Geraden, und
+    Abweichungen wie ein Offset oder eine zweite Komponente fallen sofort auf.
+    """
+    t = result.t
+    values = series.values_in(unit)
+    used = result.used
+    hidden = (series.flags & (Flag.EXCLUDED | Flag.INVALID)) != 0
+    other = np.where(~used & ~hidden, values, np.nan)
+    inside = np.where(used, values, np.nan)
+    fit_range = t >= result.start_h
+    curve = np.where(fit_range, convert(result.model, BQ_M3, unit), np.nan)
+    main = PlotSpec(
+        title=series.name,
+        xlabel="",
+        ylabel=f"{tr('axis_radon', lang)} [{unit}]",
+        x_kind="number",
+        y_scale="log" if log else "linear",
+        y_from_zero=not log,
+        lines=[
+            Line(t, other, tr("data_other", lang), 0, markers=True, width=0.0,
+                 color=LOW_COVERAGE_COLOR),
+            Line(t, inside, tr("data_used", lang), 0, markers=True, width=0.0),
+            Line(t, curve, tr("fit_curve", lang), 1, width=1.6),
+        ],
+        bands=[Band(result.start_h, result.end_h, tr("fit_window", lang), slot=0)],
+        legend=True,
+        references=[ReferenceLine(float(convert(result.offset, BQ_M3, unit)),
+                                  tr("offset_line", lang))] if result.offset > 0 else [],
+    )
+    saturated = (series.flags & Flag.SATURATED) != 0
+    if saturated.any():
+        main.bands.append(Band(float(t[saturated][0]), float(t[saturated][-1]),
+                               tr("saturation", lang)))
+    residual_x = t[used]
+    residual = PlotSpec(
+        title=tr("residuals", lang),
+        xlabel=tr("axis_elapsed_h", lang),
+        ylabel="σ",
+        x_kind="number",
+        lines=[Line(residual_x, result.residuals, tr("residuals", lang), 0, markers=True,
+                    width=0.0)],
+        references=[ReferenceLine(0.0, "0"), ReferenceLine(2.0, "+2"), ReferenceLine(-2.0, "−2")],
+        y_from_zero=False,
+    )
+    return PanelSpec(
+        title=f"{series.name}: {tr('title_decay', lang)}  ·  "
+              f"T½ = {result.half_life_h:.1f} ± {result.half_life_total_sigma:.1f} h",
+        panels=[main, residual],
+        heights=(3, 1),
     )

@@ -13,10 +13,13 @@ Dateien lassen sich auf das Fenster ziehen.
 
 from __future__ import annotations
 
+import importlib.util
+import subprocess
+import sys
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, Qt
-from PySide6.QtGui import QAction, QActionGroup, QFont, QKeySequence
+from PySide6.QtCore import QByteArray, Qt, QUrl
+from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QFont, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -27,12 +30,15 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLabel,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QStackedWidget,
     QTabWidget,
     QToolBar,
+    QToolButton,
 )
 
+import radonlab
 from radonlab import __version__
 from radonlab.core.i18n import tr
 from radonlab.core.units import BQ_M3, PCI_L
@@ -40,6 +46,7 @@ from radonlab.gui import texts  # noqa: F401 - registriert die Texte der Oberfl�
 from radonlab.gui import theme as themes
 from radonlab.gui.analysis_tabs import (
     AnalysisTab,
+    DecayTab,
     DecomposeTab,
     HeatmapTab,
     MeansTab,
@@ -56,6 +63,11 @@ from radonlab.gui.workspace import Workspace
 from radonlab.plotting import mpl
 
 _FILE_FILTER = "Messdaten (*.txt *.TXT *.csv *.json);;Alle Dateien (*)"
+
+
+def docs_index() -> Path:
+    """Startseite der gebauten Dokumentation im Projektordner."""
+    return Path(radonlab.__file__).resolve().parents[2] / "docs" / "_build" / "html" / "index.html"
 
 
 class MainWindow(QMainWindow):
@@ -82,7 +94,7 @@ class MainWindow(QMainWindow):
         self.series_stack.addWidget(self.plot_view)
         self.analysis_tabs: list[AnalysisTab] = [
             cls(self.workspace, settings, self.runner)
-            for cls in (ProfileTab, MeansTab, HeatmapTab, SpectrumTab, DecomposeTab)
+            for cls in (ProfileTab, MeansTab, HeatmapTab, SpectrumTab, DecomposeTab, DecayTab)
         ]
         self.compare_panel = StatsPanel(self.workspace, settings, self.runner)
         self.tabs = QTabWidget()
@@ -109,6 +121,8 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.cursor_label, 1)
 
         self.plot_view.cursor_text.connect(self.cursor_label.setText)
+        self.plot_view.region_visibility.connect(self._region_visibility)
+        self.plot_view.region_menu.connect(lambda position: self.region_menu.exec(position))
         self.series_panel.open_requested.connect(self.open_files)
         self.series_panel.anchor_requested.connect(self.edit_anchor)
         self.series_panel.style_requested.connect(self.edit_style)
@@ -153,6 +167,17 @@ class MainWindow(QMainWindow):
         self.act_unhide = self._action("act_unhide", self.workspace.clear_gaps)
         self.act_zoom = self._action("act_zoom_range", self.plot_view.zoom_to_region)
         self.act_fit = self._action("act_fit", self.plot_view.fit, "Ctrl+0")
+        self.act_hide_region = self._action("act_hide_region",
+                                            lambda: self.plot_view.show_region(False), "Esc")
+        self.act_docs = self._action("act_docs", self.open_docs,
+                                     QKeySequence.StandardKey.HelpContents)
+        self.region_actions = [self.act_exclude, self.act_include, self.act_hide, self.act_zoom,
+                               self.act_hide_region]
+        self.region_menu = QMenu(self)
+        self.region_menu.addActions([self.act_exclude, self.act_include, self.act_hide,
+                                     self.act_zoom])
+        self.region_menu.addSeparator()
+        self.region_menu.addAction(self.act_hide_region)
         self.choices: dict[str, QActionGroup] = {}
         for setting, options in (
             ("unit", [(BQ_M3, None), (PCI_L, None)]),
@@ -188,7 +213,7 @@ class MainWindow(QMainWindow):
         self.menu_view.addActions([self.series_dock.toggleViewAction(),
                                    self.stats_dock.toggleViewAction()])
         self.menu_help = bar.addMenu("")
-        self.menu_help.addAction(self.act_about)
+        self.menu_help.addActions([self.act_docs, self.act_about])
 
     def _build_toolbar(self) -> None:
         bar = QToolBar(self)
@@ -210,8 +235,18 @@ class MainWindow(QMainWindow):
         for widget in (self.xmode_label, self.xmode, self.smooth_label, self.smoothing):
             bar.addWidget(widget)
         bar.addSeparator()
-        bar.addActions([self.act_select, self.act_exclude, self.act_include, self.act_hide,
-                        self.act_unhide, self.act_zoom, self.act_fit])
+        self.region_button_menu = QMenu(self)
+        self.region_button_menu.addAction(self.act_select)
+        self.region_button_menu.addSeparator()
+        self.region_button_menu.addActions(self.region_actions)
+        self.region_button_menu.addSeparator()
+        self.region_button_menu.addAction(self.act_unhide)
+        self.region_button = QToolButton()
+        self.region_button.setMenu(self.region_button_menu)
+        self.region_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.region_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        bar.addWidget(self.region_button)
+        bar.addAction(self.act_fit)
 
     # Sprache und Farbschema
     def retranslate(self) -> None:
@@ -229,6 +264,11 @@ class MainWindow(QMainWindow):
         for action, key in ((self.act_select, "tip_select"), (self.act_exclude, "tip_exclude"),
                             (self.act_hide, "tip_hide")):
             action.setToolTip(tr(key, lang))
+            action.setStatusTip(tr(key, lang))
+        self.region_button.setText(f"{tr('menu_region', lang)} ▾")
+        self.region_button.setToolTip(tr("tip_region", lang))
+        self.region_menu.setToolTipsVisible(True)
+        self.region_button_menu.setToolTipsVisible(True)
         self.menu_file.setTitle(tr("menu_file", lang))
         self.menu_view.setTitle(tr("menu_view", lang))
         self.menu_help.setTitle(tr("menu_help", lang))
@@ -238,7 +278,8 @@ class MainWindow(QMainWindow):
         self.series_dock.setWindowTitle(tr("dock_series", lang))
         self.stats_dock.setWindowTitle(tr("dock_stats", lang))
         for index, key in enumerate(("tab_series", "tab_profile", "tab_means", "tab_heatmap",
-                                     "tab_spectrum", "tab_decompose", "tab_compare")):
+                                     "tab_spectrum", "tab_decompose", "tab_decay",
+                                     "tab_compare")):
             self.tabs.setTabText(index, tr(key, lang))
         self.drop_hint.setText(tr("drop_hint", lang))
         self.xmode_label.setText(f" {tr('xmode', lang)} ")
@@ -276,9 +317,19 @@ class MainWindow(QMainWindow):
     def _update_empty(self) -> None:
         has_entries = bool(self.workspace.entries())
         self.series_stack.setCurrentIndex(1 if has_entries else 0)
-        for action in (self.act_export, self.act_select, self.act_exclude, self.act_include,
-                       self.act_hide, self.act_zoom, self.act_fit):
+        for action in (self.act_export, self.act_select, self.act_fit):
             action.setEnabled(has_entries)
+        self._region_visibility(self.plot_view.region.isVisible())
+
+    def _region_visibility(self, visible: bool) -> None:
+        """Hält Häkchen und Aktionen passend zum markierten Bereich."""
+        self.act_select.blockSignals(True)
+        self.act_select.setChecked(visible)
+        self.act_select.blockSignals(False)
+        for action in self.region_actions:
+            action.setEnabled(visible)
+        if visible:
+            self.statusBar().showMessage(tr("region_hint", self.settings.language), 8000)
 
     # Dateien
     def load_paths(self, paths) -> None:
@@ -389,6 +440,30 @@ class MainWindow(QMainWindow):
         if path:
             mpl.save(spec, path)
             self.statusBar().showMessage(tr("export_done", lang, path=path), 8000)
+
+    def open_docs(self) -> None:
+        """Öffnet die Dokumentation im Browser; baut sie vorher, falls nötig."""
+        lang = self.settings.language
+        index = docs_index()
+        if index.exists():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(index)))
+            return
+        source = index.parents[2]
+        if importlib.util.find_spec("sphinx") is None or not (source / "conf.py").exists():
+            QMessageBox.information(self, tr("act_docs", lang), tr("docs_missing", lang))
+            return
+        self.statusBar().showMessage(tr("docs_building", lang))
+
+        def build() -> Path:
+            subprocess.run([sys.executable, "-m", "sphinx", "-q", str(source), str(index.parent)],
+                           check=True, capture_output=True)
+            return index
+
+        self.runner.submit(
+            "docs", build,
+            lambda path: QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))),
+            lambda error: QMessageBox.warning(self, tr("act_docs", lang), error),
+        )
 
     def show_about(self) -> None:
         QMessageBox.about(self, tr("act_about", self.settings.language),

@@ -20,6 +20,7 @@ from radonlab.analysis.periods import FREQUENCIES
 from radonlab.analysis.saturation import DEFAULT_MIN_RUN, mark_saturation
 from radonlab.analysis.stats import summarize
 from radonlab.cli.patterns import HANDLERS, emit
+from radonlab.cli.physics import run_decay
 from radonlab.cli.report import format_table
 from radonlab.core.durations import parse_duration_h
 from radonlab.core.errors import RadonlabError
@@ -166,6 +167,39 @@ def _build_parser() -> argparse.ArgumentParser:
                                         help="Zerlegung in Trend, periodischen Anteil und Rest")
     decomposition.add_argument("--period", type=_duration, default=24.0, metavar="DAUER",
                                help="Periode, z. B. 24h oder 1w (Standard: 24h)")
+
+    decay = commands.add_parser(
+        "decay", parents=[common, output],
+        help="Halbwertszeit und Dichtigkeit aus einem Abklingversuch",
+        description="Fittet C(t) = A·exp(-λt) + B an einen Abklingversuch. Gesättigte Werte "
+        "werden nie verwendet. Ohne --fit-start/--fit-end wird das Fenster automatisch gewählt.",
+    )
+    window = decay.add_argument_group("Fitfenster (Zeit seit Messbeginn, z. B. 180 oder 7.5d)")
+    window.add_argument("--fit-start", type=_duration, metavar="DAUER", help="Beginn des Fensters")
+    window.add_argument("--fit-end", type=_duration, metavar="DAUER", help="Ende des Fensters")
+    window.add_argument("--guard", type=_duration, default=6.0, metavar="DAUER",
+                        help="Abstand nach der Sättigung (Standard: 6h)")
+    window.add_argument("--snr", type=float, default=1.0, metavar="WERT",
+                        help="Automatisches Ende, wenn das Signal so groß ist wie das Rauschen "
+                             "mal WERT (Standard: 1)")
+    model = decay.add_argument_group("Modell")
+    model.add_argument("--offset", default="free", metavar="free|zero|WERT",
+                       help="Offset gefittet (free), null (zero) oder fest in der Anzeigeeinheit")
+    model.add_argument("--thoron", choices=["none", "unknown", "known"], default="none",
+                       help="Quelle ohne Thoron, mit unbekanntem oder bekanntem Anteil")
+    model.add_argument("--thoron-fraction", type=float, default=0.0, metavar="ANTEIL",
+                       help="Bekannter Pb-212-Anteil am Signal zu Fensterbeginn (0 bis 1)")
+    leak = decay.add_argument_group("Dichtigkeit")
+    leak.add_argument("--volume", type=float, metavar="LITER",
+                      help="Gasvolumen im Gefäß (Gefäß minus Gerät) in Litern")
+    leak.add_argument("--wall", type=float, metavar="MM",
+                      help="Wanddicke für das gleichwertige Loch in Millimetern")
+    leak.add_argument("--ambient", type=float, metavar="WERT",
+                      help="Radon außerhalb des Gefäßes in der Anzeigeeinheit")
+    leak.add_argument("--diffusion", type=float, default=1.1e-5, metavar="D",
+                      help="Diffusionskoeffizient von Radon in Luft in m²/s (Standard: 1.1e-5)")
+    decay.add_argument("--log", action=argparse.BooleanOptionalAction, default=True,
+                       help="Logarithmische y-Achse (Standard: an)")
     return parser
 
 
@@ -247,7 +281,7 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
         series_list, failed = _load_all(args)
-        handlers = {"info": _run_info, "plot": _run_plot, **HANDLERS}
+        handlers = {"info": _run_info, "plot": _run_plot, "decay": run_decay, **HANDLERS}
         if series_list:
             handlers[args.command](args, series_list)
     except RadonlabError as error:

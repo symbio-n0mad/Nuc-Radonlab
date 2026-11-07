@@ -94,6 +94,67 @@ _TEXTS = {
         "Anteil an der Streuung: Trend {trend:.0%}, periodisch {seasonal:.0%}, Rest {rest:.0%}",
         "Share of variance: trend {trend:.0%}, periodic {seasonal:.0%}, remainder {rest:.0%}",
     ),
+    # Zerfall und Dichtigkeit
+    "title_decay": ("Abklingversuch", "Decay experiment"),
+    "fit_window": ("Fitfenster", "Fit window"),
+    "fit_curve": ("Fit", "Fit"),
+    "data_used": ("Messwerte im Fenster", "Data in window"),
+    "data_other": ("übrige Messwerte", "other data"),
+    "residuals": ("Abweichung [σ]", "Residual [σ]"),
+    "offset_line": ("Offset", "Offset"),
+    "half_life_line": (
+        "Scheinbare Halbwertszeit: {t:.2f} h ± {stat:.2f} (stat.) ± {win:.2f} (Fenster)",
+        "Apparent half-life: {t:.2f} h ± {stat:.2f} (stat.) ± {win:.2f} (window)",
+    ),
+    "radon_ratio_line": (
+        "Radon-222 allein: 91,76 h; gemessen sind {ratio:.1%} davon",
+        "Radon-222 alone: 91.76 h; measured {ratio:.1%} of it",
+    ),
+    "window_line": (
+        "Fenster: {start:.0f} h bis {end:.0f} h nach Messbeginn ({n} Werte, {mode})",
+        "Window: {start:.0f} h to {end:.0f} h after start ({n} values, {mode})",
+    ),
+    "window_auto": ("automatisch", "automatic"),
+    "window_manual": ("von Hand", "manual"),
+    "offset_free_line": ("Offset: {b:.1f} ± {sb:.1f} {unit} (gefittet)",
+                         "Offset: {b:.1f} ± {sb:.1f} {unit} (fitted)"),
+    "offset_fixed_line": ("Offset: {b:.1f} {unit} (fest)", "Offset: {b:.1f} {unit} (fixed)"),
+    "fit_quality_line": ("Fitgüte: χ²_red = {chi:.2f}", "Fit quality: χ²_red = {chi:.2f}"),
+    "thoron_line": ("Pb-212-Anteil zu Fensterbeginn: {a:.1f} {unit}",
+                    "Pb-212 share at window start: {a:.1f} {unit}"),
+    "leak_title": ("Dichtigkeit", "Leak tightness"),
+    "leak_rate_line": (
+        "Leckrate λ_L = {l:.5f} ± {s:.5f} 1/h, also {share:.0%} des Verlusts; "
+        "Halbwertszeit des Lecks {tl:.0f} h",
+        "Leak rate λ_L = {l:.5f} ± {s:.5f} 1/h, i.e. {share:.0%} of the loss; "
+        "leak half-time {tl:.0f} h",
+    ),
+    "leak_none_line": (
+        "Kein Leck nachweisbar; Leckrate unter {u:.5f} 1/h (95 %)",
+        "No leak detectable; leak rate below {u:.5f} 1/h (95 %)",
+    ),
+    "leak_flow_line": (
+        "Leckfluss {q:.4f} L/h; A/L_eff = {k:.3f} mm (Diffusion)",
+        "Leak flow {q:.4f} L/h; A/L_eff = {k:.3f} mm (diffusion)",
+    ),
+    "leak_hole_line": (
+        "Entspricht einem runden Loch von {d:.2f} mm Durchmesser in {w:g} mm Wand",
+        "Equivalent to a round hole of {d:.2f} mm diameter in a {w:g} mm wall",
+    ),
+    "leak_offset_line": (
+        "Vom Offset stammen {bl:.1f} {unit} aus dem Leck, {br:.1f} {unit} vom Gerät oder aus "
+        "einer Quelle im Gefäß (E/V = {e:.2f} Bq/(m³·h))",
+        "Of the offset, {bl:.1f} {unit} come through the leak, {br:.1f} {unit} from the device "
+        "or a source inside (E/V = {e:.2f} Bq/(m³·h))",
+    ),
+    "leak_needs_volume": (
+        "Für Leckfluss und Lochgröße fehlt das Gasvolumen.",
+        "Gas volume needed for leak flow and hole size.",
+    ),
+    "checks_title": ("Prüfungen", "Checks"),
+    "verdict_ok": ("in Ordnung", "ok"),
+    "verdict_warning": ("Achtung", "warning"),
+    "verdict_untestable": ("nicht prüfbar", "untestable"),
     # Gruppen
     "per_group": ("pro {group}", "by {group}"),
     "group_weekday": ("Wochentag", "weekday"),

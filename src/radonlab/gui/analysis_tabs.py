@@ -11,6 +11,7 @@ from collections.abc import Callable
 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
 from matplotlib.figure import Figure
+from matplotlib.widgets import SpanSelector
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPushButton,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -28,6 +30,7 @@ from radonlab.analysis.fold import GROUPS, POSITIONS, FoldSpec, fold
 from radonlab.analysis.periods import FREQUENCIES, period_means
 from radonlab.analysis.spectrum import amplitude_spectrum
 from radonlab.cli.patterns import describe_fold
+from radonlab.cli.physics import describe_decay
 from radonlab.core.durations import format_hours, parse_duration_h
 from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import tr
@@ -35,11 +38,14 @@ from radonlab.core.units import BQ_M3, convert
 from radonlab.gui.settings import Settings
 from radonlab.gui.worker import TaskRunner
 from radonlab.gui.workspace import Entry, Workspace
+from radonlab.physics.decay import DecayOptions, fit_decay
+from radonlab.physics.leak import leak_from_decay
 from radonlab.plotting import mpl
 from radonlab.plotting.mpl import LIGHT, Theme
 from radonlab.plotting.spec import (
     MAX_SERIES,
     AnySpec,
+    decay_spec,
     decomposition_spec,
     heatmap_spec,
     means_spec,
@@ -101,8 +107,10 @@ class AnalysisTab(QWidget):
         self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
         self.controls = QHBoxLayout()
+        self.controls_second = QHBoxLayout()
         layout = QVBoxLayout(self)
         layout.addLayout(self.controls)
+        layout.addLayout(self.controls_second)
         layout.addWidget(self.stack, 1)
         layout.addWidget(self.summary)
 
@@ -127,11 +135,12 @@ class AnalysisTab(QWidget):
         raise NotImplementedError
 
     # Gemeinsames
-    def add_control(self, key: str, widget: QWidget) -> QWidget:
+    def add_control(self, key: str, widget: QWidget, second_row: bool = False) -> QWidget:
+        row = self.controls_second if second_row else self.controls
         label = QLabel()
         self.labels[key] = label
-        self.controls.addWidget(label)
-        self.controls.addWidget(widget)
+        row.addWidget(label)
+        row.addWidget(widget)
         if hasattr(widget, "currentIndexChanged"):
             widget.currentIndexChanged.connect(self.mark_dirty)
         elif hasattr(widget, "toggled"):
@@ -359,3 +368,126 @@ class DecomposeTab(AnalysisTab):
 
         return job
 
+
+def _number(text: str) -> float | None:
+    """Liest eine Zahl mit Punkt oder Komma; leer ergibt ``None``."""
+    text = text.strip().replace(",", ".")
+    if not text:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        raise RadonlabError(f"Keine Zahl: {text!r}") from None
+
+
+class DecayTab(AnalysisTab):
+    """Halbwertszeit und Dichtigkeit eines Abklingversuchs (ausgewählte Reihe).
+
+    Das Fitfenster wird automatisch bestimmt oder mit der Maus im oberen Plot aufgezogen.
+    """
+
+    task_key = "decay"
+
+    def build_controls(self) -> None:
+        self.start = self.add_control("fit_start", QLineEdit())
+        self.end = self.add_control("fit_end", QLineEdit())
+        for edit in (self.start, self.end):
+            edit.setMaximumWidth(70)
+        self.auto_button = QPushButton()
+        self.auto_button.clicked.connect(self.reset_window)
+        self.controls.addWidget(self.auto_button)
+        self.offset = self.add_control("offset", QComboBox())
+        self.offset_value = QLineEdit()
+        self.offset_value.setMaximumWidth(60)
+        self.offset_value.editingFinished.connect(self.mark_dirty)
+        self.controls.addWidget(self.offset_value)
+        self.thoron = self.add_control("thoron", QComboBox())
+        self.thoron_fraction = QLineEdit()
+        self.thoron_fraction.setMaximumWidth(50)
+        self.thoron_fraction.setPlaceholderText("0.1")
+        self.thoron_fraction.editingFinished.connect(self.mark_dirty)
+        self.controls.addWidget(self.thoron_fraction)
+        self.log = QCheckBox()
+        self.log.setChecked(True)
+        self.log.toggled.connect(self.mark_dirty)
+        self.controls.addWidget(self.log)
+        self.controls.addStretch(1)
+        self.volume = self.add_control("volume", QLineEdit(), second_row=True)
+        self.wall = self.add_control("wall", QLineEdit(), second_row=True)
+        self.ambient = self.add_control("ambient", QLineEdit(), second_row=True)
+        for edit in (self.volume, self.wall, self.ambient):
+            edit.setMaximumWidth(70)
+        self.hint = QLabel()
+        self.controls_second.addWidget(self.hint)
+        self.controls_second.addStretch(1)
+        self.offset.currentIndexChanged.connect(self._enable)
+        self.thoron.currentIndexChanged.connect(self._enable)
+        self.selector: SpanSelector | None = None
+
+    def translate_controls(self, lang: str) -> None:
+        _combo([("free", "offset_free"), ("zero", "offset_zero"), ("fixed", "offset_fixed")],
+               lang, self.offset)
+        _combo([("none", "thoron_none"), ("unknown", "thoron_unknown"),
+                ("known", "thoron_known")], lang, self.thoron)
+        for edit in (self.start, self.end):
+            edit.setPlaceholderText(tr("auto", lang))
+        self.auto_button.setText(tr("auto_window", lang))
+        self.log.setText(tr("log_axis", lang))
+        self.hint.setText(tr("decay_hint", lang))
+        self.offset_value.setPlaceholderText(self.settings.unit)
+        self.ambient.setPlaceholderText(self.settings.unit)
+        self.volume.setPlaceholderText("L")
+        self.wall.setPlaceholderText("mm")
+        self._enable()
+
+    def _enable(self, *_args) -> None:
+        self.offset_value.setEnabled(self.offset.currentData() == "fixed")
+        self.thoron_fraction.setEnabled(self.thoron.currentData() == "known")
+
+    def reset_window(self) -> None:
+        """Fenster wieder automatisch bestimmen."""
+        self.start.clear()
+        self.end.clear()
+        self.mark_dirty()
+
+    def prepare(self) -> Job:
+        lang, unit = self.settings.language, self.settings.unit
+        series = self.current().series
+        offset: str | float = self.offset.currentData()
+        if offset == "fixed":
+            value = _number(self.offset_value.text())
+            if value is None:
+                raise RadonlabError(tr("offset_value_needed", lang))
+            offset = float(convert(value, unit, BQ_M3))
+        ambient = _number(self.ambient.text())
+        ambient = None if ambient is None else float(convert(ambient, unit, BQ_M3))
+        options = DecayOptions(
+            start_h=_number(self.start.text()), end_h=_number(self.end.text()), offset=offset,
+            thoron=self.thoron.currentData(),
+            thoron_fraction=_number(self.thoron_fraction.text()) or 0.0,
+        )
+        volume, wall, log = _number(self.volume.text()), _number(self.wall.text()), \
+            self.log.isChecked()
+
+        def job() -> tuple[AnySpec, str]:
+            decay = fit_decay(series, options)
+            leak = leak_from_decay(decay, volume, wall, ambient)
+            text = "\n".join(describe_decay(decay, leak, unit, lang, wall))
+            return decay_spec(series, decay, unit, lang, log=log), text
+
+        return job
+
+    def _show(self, result) -> None:
+        super()._show(result)
+        axes = self.figure.axes[0] if self.figure.axes else None
+        if axes is not None:
+            self.selector = SpanSelector(
+                axes, self._window_selected, "horizontal", useblit=True, minspan=2.0,
+                props={"alpha": 0.15, "facecolor": self.theme.series[0]},
+            )
+
+    def _window_selected(self, low: float, high: float) -> None:
+        """Übernimmt das mit der Maus aufgezogene Fenster."""
+        self.start.setText(f"{low:.0f}")
+        self.end.setText(f"{high:.0f}")
+        self.mark_dirty()

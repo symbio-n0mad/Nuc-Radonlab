@@ -49,6 +49,18 @@ Code-Referenz
 .. automodule:: radonlab.cli.report
    :members:
 
+Physik
+------
+
+.. automodule:: radonlab.physics.constants
+   :members:
+
+.. automodule:: radonlab.physics.decay
+   :members:
+
+.. automodule:: radonlab.physics.leak
+   :members:
+
 Oberfläche
 ----------
 

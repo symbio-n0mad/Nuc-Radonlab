@@ -30,7 +30,17 @@ Dateien lassen sich auf das Fenster ziehen. Bedienung: siehe Doku, Kapitel „Ob
 .venv/bin/radonlab heatmap plotRDE/messwerte_buero.txt
 ```
 
-Weitere Befehle: `spectrum` (Periodogramm) und `decompose` (Trend, periodischer Anteil, Rest).
+Weitere Befehle: `spectrum` (Periodogramm), `decompose` (Trend, periodischer Anteil, Rest) und
+`decay` (Halbwertszeit und Dichtigkeit aus einem Abklingversuch).
+
+## Dokumentation
+
+```bash
+.venv/bin/sphinx-build docs docs/_build/html
+xdg-open docs/_build/html/index.html
+```
+
+In der Oberfläche: Hilfe → Dokumentation (F1).
 `radonlab BEFEHL --help` zeigt alle Optionen.
 
 ## Entwicklung

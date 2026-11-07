@@ -2,7 +2,7 @@
 
 Arbeitstitel `radonlab`. Der Name `radoneye` ist schon durch das Bluetooth-Modul belegt.
 
-Stand: 2026-11-07. E0 bis E3 sind fertig. Als Nächstes folgt E4.
+Stand: 2026-11-07. E0 bis E3 sind fertig, aus E6 der Abklingversuch mit Dichtigkeit. Als Nächstes folgt E4.
 
 ## 1. Was die Sichtung ergeben hat
 
@@ -362,7 +362,15 @@ Urlaub): Einträge erscheinen im Plot und stehen in der Faltung als Gruppierung 
 
 Dafür brauche ich deinen **Beispieldatensatz aus dem Archiv**, du lieferst ihn nach.
 
-### E6: Physik
+### E6: Physik (teilweise vorgezogen)
+
+Erledigt: Zerfallsfit mit automatischem und manuellem Fenster (auch per Maus), Offset frei, null
+oder fest, Thoron-Anteil keiner, unbekannt oder bekannt, Fensterunsicherheit, Residuen- und
+Thoron-Prüfung samt Prüfbarkeit, Dichtigkeit mit Leckrate, Leckfluss, A/L_eff und
+gleichwertigem Loch, Aufteilung des Offsets. Offen: Kalibrierkurve aus einer Leck-Reihe,
+Anstiegskurve mit Quelle im Gefäß, Raum-Analysen (BfS-Formeln 3, 10, 12, 13),
+Lüftungserkennung, Was-wäre-wenn, Druckkorrektur mit Sensordaten.
+
 Box-Modell, Fit mit interaktivem Fenster, Stabilitätskurve, Modellvergleich, Leckanalyse,
 Kalibrierkurve, Raum-Analysen, Lüftungserkennung, Was-wäre-wenn, Luftwechsel als Zeitreihe
 (BfS-Formel 3), Quellstärke aus zwei Werten (Formel 10), Gebäude-Mittel (Formeln 12/13). Das Gasvolumen ist pro

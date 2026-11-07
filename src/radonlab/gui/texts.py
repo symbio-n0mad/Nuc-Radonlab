@@ -22,6 +22,29 @@ TEXTS = {
     "act_unhide": ("Aussparungen aufheben", "Show hidden ranges"),
     "act_zoom_range": ("Auf Bereich zoomen", "Zoom to range"),
     "act_fit": ("Alles zeigen", "Show all"),
+    "menu_region": ("Bereich", "Range"),
+    "tip_region": (
+        "Umschalt + Ziehen im Verlauf markiert einen Bereich; Rechtsklick hinein zeigt die "
+        "Aktionen.",
+        "Shift + drag in the time series marks a range; right-click it for actions.",
+    ),
+    "region_hint": (
+        "Bereich markiert: Ränder ziehen zum Anpassen · Rechtsklick in den Bereich für Aktionen "
+        "· Esc blendet ihn aus · Umschalt + Ziehen markiert neu",
+        "Range marked: drag its edges · right-click inside for actions · Esc hides it "
+        "· Shift + drag marks anew",
+    ),
+    "act_hide_region": ("Bereich ausblenden", "Hide range"),
+    "act_docs": ("Dokumentation", "Documentation"),
+    "docs_building": ("Dokumentation wird erstellt …", "Building documentation …"),
+    "docs_missing": (
+        "Die Dokumentation ist nicht gebaut und Sphinx fehlt. Erstellen mit:\n"
+        ".venv/bin/pip install -e \".[docs]\"\n"
+        ".venv/bin/sphinx-build docs docs/_build/html",
+        "The documentation is not built and Sphinx is missing. Build it with:\n"
+        ".venv/bin/pip install -e \".[docs]\"\n"
+        ".venv/bin/sphinx-build docs docs/_build/html",
+    ),
     "tip_select": (
         "Zeigt einen verschiebbaren Bereich im Verlauf. Damit lassen sich Werte ausschließen, "
         "die Achse aussparen oder zoomen.",
@@ -53,6 +76,27 @@ TEXTS = {
     "tab_spectrum": ("Periodogramm", "Periodogram"),
     "tab_decompose": ("Zerlegung", "Decomposition"),
     "tab_compare": ("Vergleich", "Comparison"),
+    "tab_decay": ("Halbwertszeit", "Half-life"),
+    "fit_start": ("Fenster von [h]", "Window from [h]"),
+    "fit_end": ("bis", "to"),
+    "auto_window": ("Automatisch", "Automatic"),
+    "offset": ("Offset", "Offset"),
+    "offset_free": ("gefittet", "fitted"),
+    "offset_zero": ("null", "zero"),
+    "offset_fixed": ("fester Wert", "fixed value"),
+    "offset_value_needed": ("Bitte einen Offset-Wert eintragen.", "Please enter an offset."),
+    "thoron": ("Quelle", "Source"),
+    "thoron_none": ("ohne Thoron", "without thoron"),
+    "thoron_unknown": ("Thoron-Anteil unbekannt", "thoron share unknown"),
+    "thoron_known": ("Thoron-Anteil bekannt", "thoron share known"),
+    "log_axis": ("log. Achse", "log axis"),
+    "volume": ("Gasvolumen [L]", "Gas volume [L]"),
+    "wall": ("Wanddicke [mm]", "Wall [mm]"),
+    "ambient": ("Radon außen", "Radon outside"),
+    "decay_hint": (
+        "Fenster mit der Maus im oberen Plot aufziehen. Das Gasvolumen ist Gefäß minus Gerät.",
+        "Drag across the upper plot to set the window. Gas volume = vessel minus device.",
+    ),
     "drop_hint": (
         "Messdateien hierher ziehen\noder über Datei → Dateien öffnen laden",
         "Drop measurement files here\nor use File → Open files",
