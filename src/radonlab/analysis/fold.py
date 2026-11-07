@@ -20,7 +20,10 @@ Rechnung mit anderen Einstellungen. :class:`FoldSpec` legt zwei Dinge fest:
 **Gruppierung**: Welche Werte bilden eine eigene Kurve? ``all`` (eine Kurve), ``weekday``,
 ``workday`` (Werktag/Wochenende), ``month_of_year`` (Monat, über Jahre zusammengefasst),
 ``day``, ``week``, ``month``, ``year`` (jeder Zeitraum einzeln), ``cycle`` (jeder Durchlauf
-einer freien Periode) und ``cycle_day`` (Tag innerhalb einer freien Periode).
+einer freien Periode), ``cycle_day`` (Tag innerhalb einer freien Periode) sowie nach dem
+Ereignis-Tagebuch: ``event`` (Werte innerhalb eines Zeitraums der jeweiligen Kategorie, sonst
+„ohne Ereignis“) und ``event_day`` (ganze Kalendertage, an denen ein Ereignis der Kategorie liegt,
+etwa „Tage mit Lüften“).
 
 Zuordnung: Maßgeblich ist die Mitte des Messintervalls in Ortszeit, siehe
 :attr:`~radonlab.core.series.Series.mid_times`. Kalender-Positionen folgen der Uhr, inklusive
@@ -52,7 +55,7 @@ from scipy import stats
 from radonlab.core.durations import format_hours
 from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import month_names, tr, weekday_names
-from radonlab.core.series import DEFAULT_TZ, Series
+from radonlab.core.series import DEFAULT_TZ, Series, epoch_seconds
 
 POSITIONS = (
     "hour_of_day",
@@ -74,6 +77,8 @@ GROUPS = (
     "year",
     "cycle",
     "cycle_day",
+    "event",
+    "event_day",
 )
 _HOUR_BASED = ("hour_of_day", "hour_of_week", "custom")
 _NEEDS_PERIOD = ("custom",)
@@ -94,6 +99,9 @@ class FoldSpec:
             bei freien Perioden ab 3 Tagen 1 Tag.
         period_h: Länge der freien Periode in Stunden (für ``custom``, ``cycle``, ``cycle_day``).
         origin: Beginn des ersten Zyklus einer freien Periode. Standard: Messbeginn.
+        events: Tagebuch für ``event`` und ``event_day`` als ``(beginn, ende, kategorie)`` in
+            Sekunden seit 1970; ``ende`` ist ``None`` bei Zeitpunkten. Siehe
+            :func:`radonlab.io.session.event_tuples`.
     """
 
     position: str = "hour_of_day"
@@ -101,6 +109,7 @@ class FoldSpec:
     bin_h: float | None = None
     period_h: float | None = None
     origin: pd.Timestamp | None = None
+    events: tuple = ()
 
     def __post_init__(self) -> None:
         if self.position not in POSITIONS:
@@ -116,6 +125,8 @@ class FoldSpec:
             raise RadonlabError("Die Bin-Breite gilt nur für stundenbasierte Positionen.")
         if self.origin is not None and self.origin.tzinfo is None:
             raise RadonlabError("Der Zyklusbeginn braucht eine Zeitzone.")
+        if self.group in ("event", "event_day") and not self.events:
+            raise RadonlabError("Diese Gruppierung braucht Einträge im Ereignis-Tagebuch.")
 
 
 @dataclass
@@ -325,6 +336,33 @@ def _period_labels(local: pd.DatetimeIndex, freq: str, keys: np.ndarray, lang: s
     return labels
 
 
+def _event_keys(series: Series, spec: FoldSpec, tz: str, lang: str) -> tuple[np.ndarray, dict]:
+    """Gruppen aus dem Tagebuch. Schlüssel 0 ist „ohne Ereignis“, danach je Kategorie einer.
+
+    Liegt ein Wert in mehreren Ereignissen, zählt das erste im Tagebuch.
+    """
+    categories = sorted({category for _, _, category in spec.events})
+    code = {category: number for number, category in enumerate(categories, start=1)}
+    keys = np.zeros(len(series), dtype=int)
+    if spec.group == "event":
+        seconds = epoch_seconds(series.mid_times)
+        for start, end, category in reversed(spec.events):
+            if end is not None:
+                keys[(seconds >= start) & (seconds < end)] = code[category]
+    else:
+        days = _local(series, tz).normalize()
+        zone = days.tz if days.tz is not None else None
+        for start, end, category in reversed(spec.events):
+            first = pd.Timestamp(start, unit="s", tz="UTC").tz_convert(tz).tz_localize(zone)
+            last = pd.Timestamp(end if end is not None else start, unit="s", tz="UTC")
+            last = last.tz_convert(tz).tz_localize(zone)
+            inside = (days >= first.normalize()) & (days <= last.normalize())
+            keys[np.asarray(inside)] = code[category]
+    labels = {0: tr("no_event", lang)}
+    labels.update({number: category for category, number in code.items()})
+    return keys, labels
+
+
 def group_keys(
     series: Series, spec: FoldSpec, tz: str = DEFAULT_TZ, lang: str = "de"
 ) -> tuple[np.ndarray, dict]:
@@ -344,6 +382,8 @@ def group_keys(
         days = (phase // 24).astype(int)
         return days, {key: f"{tr('day', lang)} {key + 1}" for key in np.unique(days)}
 
+    if group in ("event", "event_day"):
+        return _event_keys(series, spec, tz, lang)
     local = _local(series, tz)
     if group == "weekday":
         keys = np.asarray(local.day_of_week)

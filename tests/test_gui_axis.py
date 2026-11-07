@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from radonlab.gui.gaps import AxisGaps  # noqa: E402
+from radonlab.plotting.gaps import AxisGaps  # noqa: E402
 
 
 def test_compress_and_expand_are_inverse():

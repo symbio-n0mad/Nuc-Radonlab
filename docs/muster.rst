@@ -28,6 +28,8 @@ Beispiele:
    radonlab profile versuch.txt --position hour_of_day --group cycle_day --period 10d
 
 Das letzte Beispiel zeigt für einen 10-Tage-Rhythmus je Zyklustag einen eigenen Tagesverlauf.
+Mit ``--group event`` oder ``event_day`` und einem Tagebuch wird nach Ereignissen getrennt, siehe
+:doc:`sitzungen`.
 Bei mehr als acht Kurven entsteht automatisch ein Raster mit einem Feld je Kurve.
 
 Welche Uhrzeit hat ein Stundenwert?

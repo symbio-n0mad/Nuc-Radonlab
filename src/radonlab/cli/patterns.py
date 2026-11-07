@@ -65,7 +65,8 @@ def _value(value: float, unit: str) -> str:
 
 def _fold_spec(args: argparse.Namespace) -> FoldSpec:
     origin = localize(args.origin, args.tz) if args.origin else None
-    return FoldSpec(args.position, args.group, args.bin, args.period, origin)
+    events = getattr(args, "event_tuples", ())
+    return FoldSpec(args.position, args.group, args.bin, args.period, origin, events)
 
 
 def describe_fold(result: FoldResult, unit: str, lang: str) -> list[str]:

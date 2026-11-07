@@ -2,7 +2,7 @@
 
 Arbeitstitel `radonlab`. Der Name `radoneye` ist schon durch das Bluetooth-Modul belegt.
 
-Stand: 2026-11-07. E0 bis E3 sind fertig, aus E6 der Abklingversuch mit Dichtigkeit. Als Nächstes folgt E4.
+Stand: 2026-11-07. E0 bis E4 sind fertig, aus E6 der Abklingversuch mit Dichtigkeit. Als Nächstes folgt E5.
 
 ## 1. Was die Sichtung ergeben hat
 
@@ -123,7 +123,7 @@ Zeilen (7,4 %) bei 100 %. Sie braucht also wie Radon eine Sättigungsmarke.
 | Oberfläche | PySide6 mit pyqtgraph: flüssig auch bei Millionen Sekundenwerten, gut mit Maus bedienbar |
 | Export/CLI | matplotlib, liefert druckfähige PDF/SVG/PNG ohne laufende Oberfläche |
 | Rechnen | numpy, pandas, scipy |
-| Sitzungsdatei | `.rdeproj`: ZIP mit lesbarem JSON und Parquet-Daten |
+| Sitzungsdatei | `.rdeproj`: ZIP mit lesbarem JSON und CSV-Daten |
 | Bluetooth | Eigener Hintergrund-Thread mit asyncio, Geräte werden nacheinander abgefragt |
 | Doku | Sphinx mit MathJax, autodoc und Code-Links |
 | Einheiten | Intern Bq/m³, Anzeige wahlweise pCi/L. Faktor: 1 pCi/L = 37 Bq/m³ (Pikocurie, nicht Mikrocurie) |
@@ -344,7 +344,14 @@ und die Oberfläche ist nur unter Linux (offscreen) getestet.
 
 **Fertig, wenn** du mehrere Dateien hineinziehen und sie vergleichen kannst.
 
-### E4: Sitzungen und Export
+### E4: Sitzungen und Export (erledigt)
+
+Umgesetzt mit einer Abweichung: Die Sitzungsdatei speichert die Messwerte als CSV statt
+Parquet. Das spart eine große Abhängigkeit, und die Daten bleiben ohne radonlab lesbar. Dazu
+gekommen: Dateien ohne Messwerte, aber mit Start und Ende, landen als Zeitraum im Tagebuch;
+Sitzungen sind auch Eingabe der Kommandozeile; Plot-Export und Bericht zeigen ausgesparte
+Zeiträume.
+
 Speichern/Laden, automatisches Sichern, Kommentare, Beschriftungen im Plot, Export von Plots
 und Daten, Bericht als PDF/HTML. Dazu das **Ereignis-Tagebuch** (Fenster auf, Heizung an,
 Urlaub): Einträge erscheinen im Plot und stehen in der Faltung als Gruppierung bereit.

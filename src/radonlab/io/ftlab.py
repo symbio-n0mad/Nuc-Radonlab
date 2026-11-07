@@ -100,7 +100,9 @@ def parse_ftlab(text: str, name: str, tz: str = DEFAULT_TZ) -> Series:
         extra = f" Gefunden wurde nur: {', '.join(found)}." if found else ""
         raise EmptyMeasurementError(
             f"{name}: Die Datei enthält keine Messwerte.{extra}"
-            " Vermutlich ist der Export unvollständig."
+            " Vermutlich ist der Export unvollständig.",
+            start=localize(start, tz) if start is not None else None,
+            end=localize(end, tz) if end is not None else None,
         )
 
     values = np.array([float(m[2].replace(",", ".")) for m in matches])

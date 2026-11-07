@@ -20,10 +20,10 @@ from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 from radonlab.core.i18n import tr, weekday_names
 from radonlab.core.series import Flag, epoch_seconds
 from radonlab.core.units import BQ_M3, convert
-from radonlab.gui.gaps import AxisGaps
 from radonlab.gui.settings import Settings
 from radonlab.gui.time_axis import TimeAxis
 from radonlab.gui.workspace import Entry, Workspace
+from radonlab.plotting.gaps import AxisGaps
 from radonlab.plotting.mpl import LIGHT, Theme
 from radonlab.plotting.spec import PlotSpec, _rolling_mean, timeseries_spec
 
@@ -37,9 +37,18 @@ def entry_color(entry: Entry, theme: Theme) -> str:
 
 
 class _SelectViewBox(pg.ViewBox):
-    """Ansicht, in der Umschalt + Ziehen einen Bereich markiert statt zu verschieben."""
+    """Ansicht, in der Umschalt + Ziehen einen Bereich markiert statt zu verschieben.
+
+    Beim Rechtsklick merkt sie sich die Position, damit Einträge dort angelegt werden können.
+    """
 
     region_drawn = Signal(float, float)
+    context_position = (0.0, 0.0)
+
+    def raiseContextMenu(self, event) -> None:  # noqa: N802 - Qt-Namensschema
+        point = self.mapSceneToView(event.scenePos())
+        self.context_position = (point.x(), point.y())
+        super().raiseContextMenu(event)
 
     def mouseDragEvent(self, event, axis=None) -> None:  # noqa: N802 - Qt-Namensschema
         shift = event.modifiers() & Qt.KeyboardModifier.ShiftModifier
@@ -65,6 +74,22 @@ class _Region(pg.LinearRegionItem):
         super().mouseClickEvent(event)
 
 
+class _NoteItem(pg.TextItem):
+    """Angeheftete Notiz; Rechtsklick fordert das Notizmenü an."""
+
+    menu_requested = Signal(int, object)
+
+    def __init__(self, index: int, text: str, theme: Theme) -> None:
+        super().__init__(text, color=theme.text, anchor=(0, 1),
+                         fill=pg.mkBrush(theme.surface), border=pg.mkPen(theme.grid))
+        self.index = index
+
+    def mouseClickEvent(self, event) -> None:  # noqa: N802 - Qt-Namensschema
+        if event.button() == Qt.MouseButton.RightButton:
+            event.accept()
+            self.menu_requested.emit(self.index, event.screenPos().toPoint())
+
+
 class TimeSeriesView(QWidget):
     """Zeitverlauf mit Fadenkreuz, Grenzwertlinien, Sättigung und Bereichsauswahl.
 
@@ -72,11 +97,17 @@ class TimeSeriesView(QWidget):
         cursor_text(str): Text zur Mausposition für die Statusleiste.
         region_visibility(bool): Der markierte Bereich wurde ein- oder ausgeblendet.
         region_menu(QPoint): Rechtsklick in den Bereich, an dieser Bildschirmposition.
+        event_requested(float): „Ereignis hier eintragen“, Zeitpunkt in Sekunden (UTC).
+        note_requested(float, float): „Notiz hier anheften“, Zeitpunkt und Wert (Anzeigeeinheit).
+        note_menu(int, QPoint): Rechtsklick auf eine angeheftete Notiz.
     """
 
     cursor_text = Signal(str)
     region_visibility = Signal(bool)
     region_menu = Signal(object)
+    event_requested = Signal(float)
+    note_requested = Signal(float, float)
+    note_menu = Signal(int, object)
 
     def __init__(self, workspace: Workspace, settings: Settings, parent=None) -> None:
         super().__init__(parent)
@@ -120,8 +151,14 @@ class TimeSeriesView(QWidget):
         self._timer = QTimer(self, singleShot=True, interval=0)
         self._timer.timeout.connect(self.refresh)
         for signal in (workspace.entries_changed, workspace.entry_updated,
-                       workspace.gaps_changed, workspace.current_changed):
+                       workspace.gaps_changed, workspace.current_changed,
+                       workspace.diary_changed):
             signal.connect(self.schedule)
+        menu = self.view_box.menu
+        menu.addSeparator()
+        self.act_event_here = menu.addAction("", self._event_here)
+        self.act_note_here = menu.addAction("", self._note_here)
+        self.retranslate()
         settings.changed.connect(self.schedule)
         self._set_axis()
 
@@ -144,6 +181,27 @@ class TimeSeriesView(QWidget):
             self._set_axis()
             self.refresh()
             self.fit()
+
+    def retranslate(self) -> None:
+        lang = self.settings.language
+        self.act_event_here.setText(tr("act_event_here", lang))
+        self.act_note_here.setText(tr("act_note_here", lang))
+        self.region_hint.setText(tr("region_hint", lang))
+
+    def _context_seconds(self) -> float | None:
+        if self.mode != "time":
+            return None
+        return float(self.gaps.expand([self.view_box.context_position[0]])[0])
+
+    def _event_here(self) -> None:
+        seconds = self._context_seconds()
+        if seconds is not None:
+            self.event_requested.emit(seconds)
+
+    def _note_here(self) -> None:
+        seconds = self._context_seconds()
+        if seconds is not None:
+            self.note_requested.emit(seconds, self.view_box.context_position[1])
 
     def set_smoothing(self, hours: float) -> None:
         self.smoothing_h = hours
@@ -253,12 +311,53 @@ class TimeSeriesView(QWidget):
                                                       style=Qt.PenStyle.DotLine))
                 self.item.addItem(marker, ignoreBounds=True)
                 self._items.append(marker)
+            self._add_diary(unit)
+        self.act_event_here.setEnabled(self.mode == "time")
+        self.act_note_here.setEnabled(self.mode == "time")
 
         if self.hidden_names and self.mode == "time":
             self.banner.setText(tr("hidden_unanchored", lang, names=", ".join(self.hidden_names)))
             self.banner.show()
         else:
             self.banner.hide()
+
+    def _add_diary(self, unit: str) -> None:
+        """Tagebuch als violette Linien und Flächen, angeheftete Notizen als Textkästen."""
+        color = QColor(self.theme.series[6])
+        fill = QColor(color)
+        fill.setAlpha(28)
+        gaps = self.gaps
+        for event in self.workspace.events:
+            start, end = event.seconds()
+            x0 = float(gaps.compress([start])[0])
+            line = pg.InfiniteLine(
+                pos=x0, angle=90, movable=False,
+                pen=pg.mkPen(color, width=1, style=Qt.PenStyle.DashLine),
+                label=event.label(),
+                labelOpts={"position": 0.97, "color": color, "anchors": [(0, 0), (0, 0)]},
+            )
+            line.setToolTip(event.text or event.label())
+            self.item.addItem(line, ignoreBounds=True)
+            self._items.append(line)
+            if end is not None:
+                x1 = float(gaps.compress([end])[0])
+                span = pg.LinearRegionItem(values=(x0, x1), movable=False, brush=fill,
+                                           pen=pg.mkPen(None))
+                span.setZValue(-6)
+                self.item.addItem(span, ignoreBounds=True)
+                self._items.append(span)
+        for index, note in enumerate(self.workspace.annotations):
+            x = float(gaps.compress([note.time.timestamp()])[0])
+            y = float(convert(note.value, BQ_M3, unit))
+            dot = pg.ScatterPlotItem([x], [y], size=7, brush=pg.mkBrush(self.theme.text),
+                                     pen=pg.mkPen(None))
+            label = _NoteItem(index, note.text, self.theme)
+            label.setPos(x, y)
+            label.menu_requested.connect(self.note_menu)
+            for item in (dot, label):
+                item.setZValue(20)
+                self.item.addItem(item, ignoreBounds=True)
+                self._items.append(item)
 
     def _add_curve(self, x, y, pen, name: str | None = None):
         curve = pg.PlotDataItem(x, y, pen=pen, connect="finite", name=name)
@@ -318,7 +417,6 @@ class TimeSeriesView(QWidget):
     def _set_region_visible(self, visible: bool) -> None:
         changed = visible != self.region.isVisible()
         self.region.setVisible(visible)
-        self.region_hint.setText(tr("region_hint", self.settings.language))
         self.region_hint.setVisible(visible)
         if changed:
             self.region_visibility.emit(visible)
@@ -369,9 +467,11 @@ class TimeSeriesView(QWidget):
         entries = [entry for entry in self.workspace.visible()
                    if self.mode == "elapsed" or entry.series.anchor is not None]
         xaxis = "time" if self.mode == "time" else "hours"
+        session = self.workspace.to_session()
         spec = timeseries_spec([entry.series for entry in entries], self.settings.unit,
                                self.settings.tz, xaxis, self.settings.thresholds,
-                               self.smoothing_h or None, self.settings.language)
+                               self.smoothing_h or None, self.settings.language,
+                               session.events, session.annotations, session.gaps)
         by_name = {entry.name: entry for entry in entries}
         for line in spec.lines:
             entry = by_name.get(line.label.split(":")[0]) or by_name.get(line.label)

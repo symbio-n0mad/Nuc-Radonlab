@@ -23,9 +23,13 @@ def settings(tmp_path):
     return Settings(QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat))
 
 
+def make_window(settings, tmp_path):
+    return MainWindow(settings, autosave_path=tmp_path / "autosave.rdeproj", ask_user=False)
+
+
 @pytest.fixture
-def window(qtbot, settings, data_dir):
-    window = MainWindow(settings)
+def window(qtbot, settings, data_dir, tmp_path):
+    window = make_window(settings, tmp_path)
     qtbot.addWidget(window)
     window.resize(1400, 850)
     window.show()
@@ -74,8 +78,8 @@ def test_workspace_slots_and_errors(qapp, data_dir):
     assert workspace.add_series(added[0].series).slot == 0  # freier Platz wird wiederverwendet
 
 
-def test_start_shows_drop_hint(qtbot, settings):
-    window = MainWindow(settings)
+def test_start_shows_drop_hint(qtbot, settings, tmp_path):
+    window = make_window(settings, tmp_path)
     qtbot.addWidget(window)
     assert window.series_stack.currentIndex() == 0
     assert not window.act_export.isEnabled()
@@ -200,8 +204,8 @@ def test_decay_tab_and_mouse_window(qtbot, window):
     window.workspace.set_current(window.workspace.entries()[1].key)
     tab = next(tab for tab in window.analysis_tabs if isinstance(tab, DecayTab))
     window.tabs.setCurrentWidget(tab)
-    qtbot.waitUntil(lambda: tab.spec is not None, timeout=TIMEOUT)
-    assert "78.9" in tab.summary.text() and tab.selector is not None
+    qtbot.waitUntil(lambda: "78.9" in tab.summary.text(), timeout=TIMEOUT)
+    assert tab.selector is not None
     tab.volume.setText("4.5")
     tab._window_selected(200.4, 700.2)
     assert (tab.start.text(), tab.end.text()) == ("200", "700")
@@ -226,3 +230,108 @@ def test_docs_location():
     from radonlab.gui.main_window import docs_index
 
     assert docs_index().parts[-4:] == ("docs", "_build", "html", "index.html")
+
+
+def test_session_save_and_reopen_restores_everything(qtbot, window, settings, tmp_path,
+                                                     monkeypatch):
+    from radonlab.io.session import Annotation, Event
+
+    wait_for_summaries(qtbot, window)
+    first, second = window.workspace.entries()
+    window.workspace.mark_mask(first.key, np.arange(len(first.series)) < 10, True)
+    window.workspace.set_anchor(second.key, TimeAnchor("end", localize("2021-09-23 08:00")),
+                                "interval_end")
+    style, _ = StyleDialog(second, window.theme, "de").result_style()
+    style.color = "#abcdef"
+    window.workspace.set_style(second.key, style, "Fass")
+    window.workspace.add_gap(1.735e9, 1.736e9)
+    window.workspace.add_event(Event(localize("2025-05-01 08:00"), None, "Lüften"))
+    window.workspace.add_annotation(Annotation(localize("2025-05-03 16:00"), 539.0, "Max"))
+    window.workspace.set_notes("Sitzungsnotiz")
+    window.workspace.set_comment(first.key, "Büro EG")
+    window.workspace.set_current(second.key)
+    window.xmode.setCurrentIndex(window.xmode.findData("elapsed"))
+    profile = window.analysis_tabs[0]
+    profile.group.setCurrentIndex(profile.group.findData("weekday"))
+    window.tabs.setCurrentIndex(3)
+    assert window.dirty and window.windowTitle().endswith("*")
+
+    target = tmp_path / "sitzung.rdeproj"
+    monkeypatch.setattr("radonlab.gui.main_window.QFileDialog.getSaveFileName",
+                        lambda *args, **kwargs: (str(target), ""))
+    assert window.save_session()
+    assert not window.dirty and window.windowTitle() == "radonlab – sitzung"
+
+    other = make_window(settings, tmp_path)
+    qtbot.addWidget(other)
+    other.load_paths([target])
+    entries = other.workspace.entries()
+    assert [entry.name for entry in entries] == ["messwerte_buero", "Fass"]
+    assert np.count_nonzero(entries[0].series.flags & Flag.EXCLUDED) == 10
+    assert entries[1].series.anchor.when == localize("2021-09-23 08:00")
+    assert entries[1].style.color == "#abcdef" and entries[0].comment == "Büro EG"
+    assert other.workspace.current == entries[1].key
+    assert other.workspace.gaps == [(1.735e9, 1.736e9)]
+    assert other.workspace.events[0].category == "Lüften"
+    assert other.workspace.annotations[0].text == "Max"
+    assert other.notes_panel.notes.toPlainText() == "Sitzungsnotiz"
+    assert other.plot_view.mode == "elapsed" and other.tabs.currentIndex() == 3
+    assert other.analysis_tabs[0].group.currentData() == "weekday"
+    assert not other.dirty
+
+
+def test_autosave_only_when_changed(window):
+    window.dirty = False
+    window.autosave()
+    assert not window.autosave_path.exists()
+    window.workspace.set_notes("geändert")
+    window.autosave()
+    assert window.autosave_path.exists()
+    window.close()
+    assert not window.autosave_path.exists()
+
+
+def test_empty_export_lands_in_diary(window, data_dir):
+    window.load_paths([data_dir / "messwerte_urlaub.txt"])
+    assert window.workspace.events[0].category == "messwerte_urlaub"
+    assert window.diary_panel.table.rowCount() == 1
+    assert "Tagebuch" in window.error_box.text()
+
+
+def test_notes_panel_writes_to_workspace(qtbot, window):
+    window.notes_panel.notes.setPlainText("Hallo")
+    window.notes_panel.comment.setPlainText("Kommentar")
+    qtbot.waitUntil(lambda: window.workspace.notes == "Hallo", timeout=TIMEOUT)
+    assert window.workspace.current_entry().comment == "Kommentar"
+
+
+def test_note_and_event_from_plot(window, monkeypatch):
+    from radonlab.gui.diary import EventDialog
+
+    monkeypatch.setattr("radonlab.gui.main_window.QInputDialog.getText",
+                        lambda *args, **kwargs: ("Spitze", True))
+    window.add_note_at(1.746e9, 400.0)
+    assert window.workspace.annotations[0].text == "Spitze"
+    monkeypatch.setattr(EventDialog, "exec", lambda self: True)
+    window.plot_view._region_drawn(*window.plot_view.gaps.compress([1.74e9, 1.741e9]))
+    window.add_event_from_region()
+    event = window.workspace.events[0]
+    assert event.end is not None and event.end > event.start
+    window.plot_view.refresh()
+    window._note_index = 0
+    window._delete_note()
+    assert window.workspace.annotations == []
+
+
+def test_report_and_data_export(qtbot, window, tmp_path, monkeypatch):
+    report = tmp_path / "bericht.html"
+    monkeypatch.setattr("radonlab.gui.main_window.QFileDialog.getSaveFileName",
+                        lambda *args, **kwargs: (str(report), ""))
+    window.create_report()
+    qtbot.waitUntil(report.exists, timeout=TIMEOUT)
+    assert "messwerte_buero" in report.read_text()
+    data = tmp_path / "daten.csv"
+    monkeypatch.setattr("radonlab.gui.main_window.QFileDialog.getSaveFileName",
+                        lambda *args, **kwargs: (str(data), ""))
+    window.export_data()
+    assert data.read_text().startswith("time_local,time_utc")

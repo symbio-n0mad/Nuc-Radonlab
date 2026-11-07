@@ -30,8 +30,9 @@ Dateien lassen sich auf das Fenster ziehen. Bedienung: siehe Doku, Kapitel „Ob
 .venv/bin/radonlab heatmap plotRDE/messwerte_buero.txt
 ```
 
-Weitere Befehle: `spectrum` (Periodogramm), `decompose` (Trend, periodischer Anteil, Rest) und
-`decay` (Halbwertszeit und Dichtigkeit aus einem Abklingversuch).
+Weitere Befehle: `spectrum` (Periodogramm), `decompose` (Trend, periodischer Anteil, Rest),
+`decay` (Halbwertszeit und Dichtigkeit aus einem Abklingversuch) und `report` (Bericht als
+HTML oder PDF). Alle Befehle nehmen auch gespeicherte Sitzungen (`.rdeproj`) als Eingabe.
 
 ## Dokumentation
 

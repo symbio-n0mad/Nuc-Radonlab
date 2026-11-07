@@ -19,6 +19,15 @@ Code-Referenz
 .. automodule:: radonlab.io.module_dump
    :members:
 
+.. automodule:: radonlab.io.session
+   :members:
+
+.. automodule:: radonlab.io.export
+   :members:
+
+.. automodule:: radonlab.report
+   :members:
+
 .. automodule:: radonlab.analysis.saturation
    :members:
 
@@ -67,7 +76,7 @@ Oberfläche
 .. automodule:: radonlab.gui.workspace
    :members:
 
-.. automodule:: radonlab.gui.gaps
+.. automodule:: radonlab.plotting.gaps
    :members:
 
 .. automodule:: radonlab.gui.time_axis
@@ -83,4 +92,7 @@ Oberfläche
    :members:
 
 .. automodule:: radonlab.gui.settings
+   :members:
+
+.. automodule:: radonlab.gui.diary
    :members:

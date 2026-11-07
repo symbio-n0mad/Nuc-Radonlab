@@ -164,3 +164,38 @@ def test_decay_command_manual_window_and_fixed_offset(data_dir, tmp_path, capsys
     assert main(args) == 0
     output = capsys.readouterr().out
     assert "200 h bis 720 h" in output and "(fest)" in output
+
+
+def _session(data_dir, tmp_path):
+    from radonlab.core.series import localize
+    from radonlab.io.session import Event, Session, SessionEntry, save_session
+
+    series = load_office(data_dir)
+    events = [Event(localize("2025-04-28 00:00"), localize("2025-05-04 23:00"), "Experiment")]
+    return save_session(Session([SessionEntry(series, comment="EG")], events, notes="Notiz"),
+                        tmp_path / "s.rdeproj")
+
+
+def load_office(data_dir):
+    from radonlab.io.loader import load
+
+    return load(data_dir / "messwerte_buero.txt")
+
+
+def test_session_as_input_and_report(data_dir, tmp_path, capsys):
+    session = _session(data_dir, tmp_path)
+    assert main(["info", str(session), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["n_total"] == 5944
+    target = tmp_path / "bericht.html"
+    assert main(["report", str(session), "-o", str(target), "--title", "T"]) == 0
+    text = target.read_text()
+    assert "Notiz" in text and "Experiment" in text and "EG" in text
+
+
+def test_profile_by_diary_from_csv(data_dir, tmp_path, capsys):
+    diary = tmp_path / "d.csv"
+    diary.write_text("start,end,category,text\n2025-04-28 00:00,2025-05-04 23:00,Experiment,\n")
+    args = ["profile", str(data_dir / "messwerte_buero.txt"), "--events", str(diary),
+            "--group", "event", "--permutations", "0", "-o", str(tmp_path / "e.png")]
+    assert main(args) == 0
+    assert "Experiment" in capsys.readouterr().out

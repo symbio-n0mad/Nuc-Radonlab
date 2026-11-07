@@ -1,8 +1,12 @@
 """Kommandozeile von radonlab.
 
 Befehle: ``info`` (Kennzahlen), ``plot`` (Zeitverlauf), ``profile`` (Tages-, Wochen- oder
-Zyklusverlauf), ``means`` (Mittel je Zeitraum), ``heatmap``, ``spectrum`` (Periodogramm) und
-``decompose`` (Zerlegung). ``radonlab BEFEHL --help`` zeigt alle Optionen.
+Zyklusverlauf), ``means`` (Mittel je Zeitraum), ``heatmap``, ``spectrum`` (Periodogramm),
+``decompose`` (Zerlegung), ``decay`` (Halbwertszeit und Dichtigkeit) und ``report`` (Bericht).
+``radonlab BEFEHL --help`` zeigt alle Optionen.
+
+Als Eingabe gehen Messdateien und gespeicherte Sitzungen (``.rdeproj``). Aus einer Sitzung kommen
+alle Reihen mit ihren Zeitankern und Markierungen, das Tagebuch, Notizen und Aussparungen.
 """
 
 from __future__ import annotations
@@ -27,7 +31,9 @@ from radonlab.core.errors import RadonlabError
 from radonlab.core.series import DEFAULT_TZ, Series, TimeAnchor, localize
 from radonlab.core.units import BQ_M3, PCI_L, normalize_unit
 from radonlab.io.loader import load
+from radonlab.io.session import SUFFIX, Session, event_tuples, load_session, read_events_csv
 from radonlab.plotting.spec import timeseries_spec
+from radonlab.report import ReportInput, write_report
 
 
 def _thresholds(text: str) -> tuple[float, ...]:
@@ -47,7 +53,10 @@ def _duration(text: str) -> float:
 
 def _build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("files", nargs="+", type=Path, help="Eine oder mehrere Messdateien")
+    common.add_argument("files", nargs="+", type=Path,
+                        help="Messdateien oder Sitzungen (.rdeproj)")
+    common.add_argument("--events", type=Path, metavar="CSV",
+                        help="Ereignis-Tagebuch als CSV (start,end,category,text)")
     time = common.add_argument_group("Zeitachse")
     time.add_argument(
         "-b", "--start", action="append", metavar="ZEIT",
@@ -200,6 +209,13 @@ def _build_parser() -> argparse.ArgumentParser:
                       help="Diffusionskoeffizient von Radon in Luft in m²/s (Standard: 1.1e-5)")
     decay.add_argument("--log", action=argparse.BooleanOptionalAction, default=True,
                        help="Logarithmische y-Achse (Standard: an)")
+
+    report = commands.add_parser("report", parents=[common],
+                                 help="Bericht als HTML oder PDF schreiben")
+    report.add_argument("-o", "--output", type=Path, required=True,
+                        help="Zieldatei, .html oder .pdf")
+    report.add_argument("--title", default="", help="Titel des Berichts")
+    report.add_argument("--notes", default="", help="Notizen am Anfang des Berichts")
     return parser
 
 
@@ -223,16 +239,28 @@ def _anchors_for(args: argparse.Namespace, count: int) -> list[TimeAnchor | None
     return [_anchor(text, kind, args.tz) for text in texts]
 
 
-def _prepare(path: Path, anchor: TimeAnchor | None, args: argparse.Namespace) -> Series:
-    """Lädt eine Datei und wendet Zeitachse, Zuschnitt und Sättigungserkennung an."""
+def _prepare(path: Path, anchor: TimeAnchor | None, args: argparse.Namespace) -> list[Series]:
+    """Lädt eine Datei oder Sitzung und wendet Zeitachse, Zuschnitt und Sättigung an."""
+    if path.suffix == SUFFIX:
+        session = load_session(path)
+        args.sessions.append(session)
+        return [_check(_crop(entry.series, args), args) for entry in session.entries]
     series = load(path, args.tz)
     stamp_at = f"interval_{args.stamp}"
     series = series.with_anchor(anchor or series.anchor, stamp_at)
     series, _ = mark_saturation(series, args.sat_min_run, args.sat_level)
+    return [_check(_crop(series, args), args)]
+
+
+def _crop(series: Series, args: argparse.Namespace) -> Series:
     if args.date_from or args.date_to:
         start = localize(args.date_from, args.tz) if args.date_from else None
         end = localize(args.date_to, args.tz) if args.date_to else None
         series = series.crop(start, end)
+    return series
+
+
+def _check(series: Series, args: argparse.Namespace) -> Series:
     for note in series.notes:
         print(f"Hinweis: {series.name}: {note}", file=sys.stderr)
     if args.command in NEEDS_ANCHOR and series.anchor is None:
@@ -246,14 +274,30 @@ def _prepare(path: Path, anchor: TimeAnchor | None, args: argparse.Namespace) ->
 def _load_all(args: argparse.Namespace) -> tuple[list[Series], bool]:
     """Lädt alle Dateien. Eine fehlerhafte Datei stoppt die anderen nicht."""
     anchors = _anchors_for(args, len(args.files))
+    args.sessions = []
     loaded, failed = [], False
     for path, anchor in zip(args.files, anchors, strict=True):
         try:
-            loaded.append(_prepare(path, anchor, args))
+            loaded.extend(_prepare(path, anchor, args))
         except RadonlabError as error:
             print(f"Fehler: {error}", file=sys.stderr)
             failed = True
+    args.diary = read_events_csv(args.events, args.tz) if args.events else []
+    for session in args.sessions:
+        args.diary.extend(session.events)
+    args.event_tuples = event_tuples(args.diary)
     return loaded, failed
+
+
+def _merged(args: argparse.Namespace) -> Session:
+    """Notizen, Anmerkungen und Aussparungen aller geladenen Sitzungen zusammen."""
+    merged = Session(events=list(args.diary))
+    for session in args.sessions:
+        merged.annotations.extend(session.annotations)
+        merged.gaps.extend(session.gaps)
+        merged.notes = "\n\n".join(part for part in (merged.notes, session.notes) if part)
+        merged.entries.extend(session.entries)
+    return merged
 
 
 def _run_info(args: argparse.Namespace, series_list: list[Series]) -> None:
@@ -269,11 +313,25 @@ def _run_info(args: argparse.Namespace, series_list: list[Series]) -> None:
 
 def _run_plot(args: argparse.Namespace, series_list: list[Series]) -> None:
     groups = [[series] for series in series_list] if args.separate else [series_list]
+    extras = _merged(args)
     for group in groups:
         spec = timeseries_spec(
-            group, args.unit, args.tz, args.xaxis, args.thresholds, args.smooth, args.lang
+            group, args.unit, args.tz, args.xaxis, args.thresholds, args.smooth, args.lang,
+            extras.events, extras.annotations, extras.gaps,
         )
         emit(spec, args, group[0].name if len(groups) > 1 else None)
+
+
+def _run_report(args: argparse.Namespace, series_list: list[Series]) -> None:
+    extras = _merged(args)
+    comments = {entry.series.name: entry.comment for entry in extras.entries if entry.comment}
+    colors = {entry.series.name: entry.style["color"] for entry in extras.entries
+              if entry.style.get("color")}
+    notes = "\n\n".join(part for part in (args.notes, extras.notes) if part)
+    report = ReportInput(series_list, args.title, notes, comments, extras.events,
+                         extras.annotations, extras.gaps, args.unit, args.tz, args.lang,
+                         args.thresholds, colors)
+    print(write_report(report, args.output))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -281,7 +339,8 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
         series_list, failed = _load_all(args)
-        handlers = {"info": _run_info, "plot": _run_plot, "decay": run_decay, **HANDLERS}
+        handlers = {"info": _run_info, "plot": _run_plot, "decay": run_decay,
+                    "report": _run_report, **HANDLERS}
         if series_list:
             handlers[args.command](args, series_list)
     except RadonlabError as error:

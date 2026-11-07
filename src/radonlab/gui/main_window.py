@@ -18,7 +18,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, Qt, QUrl
+import pandas as pd
+from PySide6.QtCore import QByteArray, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QFont, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -40,8 +41,9 @@ from PySide6.QtWidgets import (
 
 import radonlab
 from radonlab import __version__
+from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import tr
-from radonlab.core.units import BQ_M3, PCI_L
+from radonlab.core.units import BQ_M3, PCI_L, convert
 from radonlab.gui import texts  # noqa: F401 - registriert die Texte der Oberfläche
 from radonlab.gui import theme as themes
 from radonlab.gui.analysis_tabs import (
@@ -54,13 +56,26 @@ from radonlab.gui.analysis_tabs import (
     SpectrumTab,
 )
 from radonlab.gui.dialogs import AnchorDialog, StyleDialog
+from radonlab.gui.diary import DiaryPanel, EventDialog, NotesPanel
 from radonlab.gui.plot_view import TimeSeriesView
 from radonlab.gui.series_panel import SeriesPanel
 from radonlab.gui.settings import Settings, parse_thresholds
 from radonlab.gui.stats_panel import StatsPanel
 from radonlab.gui.worker import TaskRunner
 from radonlab.gui.workspace import Workspace
+from radonlab.io.export import write_series_csv
+from radonlab.io.session import (
+    SUFFIX,
+    Annotation,
+    Event,
+    load_session,
+    read_events_csv,
+    save_session,
+    write_events_csv,
+)
 from radonlab.plotting import mpl
+from radonlab.plotting.mpl import LIGHT
+from radonlab.report import ReportInput, write_report
 
 _FILE_FILTER = "Messdaten (*.txt *.TXT *.csv *.json);;Alle Dateien (*)"
 
@@ -70,16 +85,37 @@ def docs_index() -> Path:
     return Path(radonlab.__file__).resolve().parents[2] / "docs" / "_build" / "html" / "index.html"
 
 
-class MainWindow(QMainWindow):
-    """Das Anwendungsfenster."""
+def default_autosave_path() -> Path:
+    """Ort der automatischen Sicherung im Datenordner des Benutzers."""
+    folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
+    return Path(folder or Path.home() / ".radonlab") / f"autosave{SUFFIX}"
 
-    def __init__(self, settings: Settings) -> None:
+
+class MainWindow(QMainWindow):
+    """Das Anwendungsfenster.
+
+    Args:
+        settings: Dauerhafte Einstellungen.
+        autosave_path: Datei für die automatische Sicherung; Standard im Datenordner.
+        ask_user: Rückfragen anzeigen (beim Schließen, beim Wiederherstellen). Tests schalten
+            sie ab.
+    """
+
+    #: Abstand der automatischen Sicherung in Millisekunden.
+    AUTOSAVE_MS = 120_000
+
+    def __init__(self, settings: Settings, autosave_path: Path | None = None,
+                 ask_user: bool = True) -> None:
         super().__init__()
         self.settings = settings
         self.workspace = Workspace()
         self.runner = TaskRunner(self)
         self.theme = themes.apply(QApplication.instance(), settings.get("theme"))
         self.error_box: QMessageBox | None = None
+        self.session_path: Path | None = None
+        self.dirty = False
+        self.ask_user = ask_user
+        self.autosave_path = autosave_path or default_autosave_path()
         self.setAcceptDrops(True)
         self.resize(1400, 860)
 
@@ -113,6 +149,15 @@ class MainWindow(QMainWindow):
                                       Qt.DockWidgetArea.LeftDockWidgetArea)
         self.stats_dock = self._dock("stats", self.stats_panel,
                                      Qt.DockWidgetArea.RightDockWidgetArea)
+        self.notes_panel = NotesPanel(self.workspace, settings)
+        self.diary_panel = DiaryPanel(self.workspace, settings)
+        self.notes_dock = self._dock("notes", self.notes_panel,
+                                     Qt.DockWidgetArea.RightDockWidgetArea)
+        self.diary_dock = self._dock("diary", self.diary_panel,
+                                     Qt.DockWidgetArea.RightDockWidgetArea)
+        self.tabifyDockWidget(self.stats_dock, self.notes_dock)
+        self.tabifyDockWidget(self.notes_dock, self.diary_dock)
+        self.stats_dock.raise_()
 
         self._build_actions()
         self._build_menus()
@@ -126,13 +171,26 @@ class MainWindow(QMainWindow):
         self.series_panel.open_requested.connect(self.open_files)
         self.series_panel.anchor_requested.connect(self.edit_anchor)
         self.series_panel.style_requested.connect(self.edit_style)
+        self.plot_view.event_requested.connect(self.add_event_at)
+        self.plot_view.note_requested.connect(self.add_note_at)
+        self.plot_view.note_menu.connect(self.show_note_menu)
+        self.diary_panel.edit_requested.connect(self.edit_event)
+        self.diary_panel.import_requested.connect(self.import_diary)
+        self.diary_panel.export_requested.connect(self.export_diary)
         self.workspace.entries_changed.connect(self._update_empty)
+        self.workspace.modified.connect(self._mark_dirty)
         settings.changed.connect(self._settings_changed)
 
         self._apply_theme()
         self.retranslate()
         self._update_empty()
         self._restore_layout()
+        self._autosave_timer = QTimer(self, interval=self.AUTOSAVE_MS)
+        self._autosave_timer.timeout.connect(self.autosave)
+        self._autosave_timer.start()
+        if ask_user:
+            QTimer.singleShot(0, self._offer_restore)
+        self.settings.set("clean_exit", "0")
 
     # Aufbau
     def _dock(self, name: str, widget, area) -> QDockWidget:
@@ -154,6 +212,22 @@ class MainWindow(QMainWindow):
         return action
 
     def _build_actions(self) -> None:
+        self.act_new_session = self._action("act_new_session", self.new_session,
+                                            QKeySequence.StandardKey.New)
+        self.act_open_session = self._action("act_open_session", self.open_session,
+                                             "Ctrl+Shift+O")
+        self.act_save_session = self._action("act_save_session", self.save_session,
+                                             QKeySequence.StandardKey.Save)
+        self.act_save_as = self._action("act_save_as", self.save_session_as,
+                                        QKeySequence.StandardKey.SaveAs)
+        self.act_export_data = self._action("act_export_data", self.export_data)
+        self.act_report = self._action("act_report", self.create_report)
+        self.act_event_range = self._action("act_event_range", self.add_event_from_region)
+        self.act_note_edit = self._action("act_note_edit", self._edit_note)
+        self.act_note_delete = self._action("act_note_delete", self._delete_note)
+        self.note_menu = QMenu(self)
+        self.note_menu.addActions([self.act_note_edit, self.act_note_delete])
+        self._note_index = -1
         self.act_open = self._action("act_open", self.open_files, QKeySequence.StandardKey.Open)
         self.act_export = self._action("act_export", self.export_plot, "Ctrl+E")
         self.act_quit = self._action("act_quit", self.close, QKeySequence.StandardKey.Quit)
@@ -172,10 +246,10 @@ class MainWindow(QMainWindow):
         self.act_docs = self._action("act_docs", self.open_docs,
                                      QKeySequence.StandardKey.HelpContents)
         self.region_actions = [self.act_exclude, self.act_include, self.act_hide, self.act_zoom,
-                               self.act_hide_region]
+                               self.act_event_range, self.act_hide_region]
         self.region_menu = QMenu(self)
         self.region_menu.addActions([self.act_exclude, self.act_include, self.act_hide,
-                                     self.act_zoom])
+                                     self.act_zoom, self.act_event_range])
         self.region_menu.addSeparator()
         self.region_menu.addAction(self.act_hide_region)
         self.choices: dict[str, QActionGroup] = {}
@@ -199,7 +273,12 @@ class MainWindow(QMainWindow):
     def _build_menus(self) -> None:
         bar = self.menuBar()
         self.menu_file = bar.addMenu("")
-        self.menu_file.addActions([self.act_open, self.act_export])
+        self.menu_file.addActions([self.act_new_session, self.act_open_session,
+                                   self.act_save_session, self.act_save_as])
+        self.menu_file.addSeparator()
+        self.menu_file.addAction(self.act_open)
+        self.menu_file.addSeparator()
+        self.menu_file.addActions([self.act_export, self.act_export_data, self.act_report])
         self.menu_file.addSeparator()
         self.menu_file.addAction(self.act_quit)
         self.menu_view = bar.addMenu("")
@@ -210,8 +289,9 @@ class MainWindow(QMainWindow):
             self.submenus[setting] = menu
         self.menu_view.addAction(self.act_thresholds)
         self.menu_view.addSeparator()
-        self.menu_view.addActions([self.series_dock.toggleViewAction(),
-                                   self.stats_dock.toggleViewAction()])
+        self.menu_view.addActions([dock.toggleViewAction() for dock in
+                                   (self.series_dock, self.stats_dock, self.notes_dock,
+                                    self.diary_dock)])
         self.menu_help = bar.addMenu("")
         self.menu_help.addActions([self.act_docs, self.act_about])
 
@@ -252,7 +332,6 @@ class MainWindow(QMainWindow):
     def retranslate(self) -> None:
         """Beschriftet alles neu, etwa nach einem Sprachwechsel."""
         lang = self.settings.language
-        self.setWindowTitle("radonlab")
         for action in self.findChildren(QAction):
             data = action.data()
             if isinstance(data, str) and data.startswith("act_"):
@@ -277,6 +356,12 @@ class MainWindow(QMainWindow):
             self.submenus[setting].setTitle(tr(key, lang))
         self.series_dock.setWindowTitle(tr("dock_series", lang))
         self.stats_dock.setWindowTitle(tr("dock_stats", lang))
+        self.notes_dock.setWindowTitle(tr("dock_notes", lang))
+        self.diary_dock.setWindowTitle(tr("dock_diary", lang))
+        self.notes_panel.retranslate()
+        self.diary_panel.retranslate()
+        self.plot_view.retranslate()
+        self._update_title()
         for index, key in enumerate(("tab_series", "tab_profile", "tab_means", "tab_heatmap",
                                      "tab_spectrum", "tab_decompose", "tab_decay",
                                      "tab_compare")):
@@ -333,8 +418,15 @@ class MainWindow(QMainWindow):
 
     # Dateien
     def load_paths(self, paths) -> None:
-        """Lädt Dateien und meldet Probleme, ohne das Fenster zu blockieren."""
+        """Lädt Dateien und meldet Probleme, ohne das Fenster zu blockieren.
+
+        Eine Sitzungsdatei (``.rdeproj``) wird als Sitzung geöffnet.
+        """
         paths = [str(path) for path in paths]
+        sessions = [path for path in paths if path.endswith(SUFFIX)]
+        if sessions:
+            self.open_session_file(sessions[0])
+            paths = [path for path in paths if not path.endswith(SUFFIX)]
         if not paths:
             return
         added, errors = self.workspace.load_files(paths, self.settings.tz)
@@ -469,6 +561,276 @@ class MainWindow(QMainWindow):
         QMessageBox.about(self, tr("act_about", self.settings.language),
                           tr("about_text", self.settings.language, version=__version__))
 
+    # Sitzung
+    def _mark_dirty(self) -> None:
+        if not self.dirty:
+            self.dirty = True
+            self._update_title()
+
+    def _set_clean(self) -> None:
+        self.dirty = False
+        self._update_title()
+
+    def _update_title(self) -> None:
+        lang = self.settings.language
+        name = self.session_path.stem if self.session_path else tr("untitled", lang)
+        self.setWindowTitle(f"radonlab – {name}{' *' if self.dirty else ''}")
+
+    def _may_discard(self) -> bool:
+        """Fragt bei ungespeicherten Änderungen nach. ``False`` heißt: abbrechen."""
+        if not self.dirty or not self.ask_user or not self.workspace.entries():
+            return True
+        lang = self.settings.language
+        buttons = (QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard
+                   | QMessageBox.StandardButton.Cancel)
+        answer = QMessageBox.question(self, tr("unsaved_title", lang), tr("unsaved_text", lang),
+                                      buttons, QMessageBox.StandardButton.Save)
+        if answer == QMessageBox.StandardButton.Save:
+            return self.save_session()
+        return answer == QMessageBox.StandardButton.Discard
+
+    def view_state(self) -> dict:
+        """Zustand der Ansichten für die Sitzungsdatei."""
+        return {
+            "xmode": self.plot_view.mode,
+            "smoothing": self.plot_view.smoothing_h,
+            "tab": self.tabs.currentIndex(),
+            "analysis": {type(tab).__name__: tab.state() for tab in self.analysis_tabs},
+        }
+
+    def _restore_view(self, view: dict) -> None:
+        self.xmode.setCurrentIndex(max(self.xmode.findData(view.get("xmode", "time")), 0))
+        self.smoothing.setValue(float(view.get("smoothing", 0.0)))
+        for tab in self.analysis_tabs:
+            tab.restore(view.get("analysis", {}).get(type(tab).__name__, {}))
+        index = view.get("tab", 0)
+        if isinstance(index, int) and 0 <= index < self.tabs.count():
+            self.tabs.setCurrentIndex(index)
+
+    def new_session(self) -> None:
+        if self._may_discard():
+            self.workspace.clear()
+            self.session_path = None
+            self._set_clean()
+
+    def open_session(self) -> None:
+        if not self._may_discard():
+            return
+        lang = self.settings.language
+        path, _ = QFileDialog.getOpenFileName(self, tr("act_open_session", lang),
+                                              self.settings.get("last_dir"),
+                                              f"radonlab (*{SUFFIX})")
+        if path:
+            self.open_session_file(path, ask=False)
+
+    def open_session_file(self, path, ask: bool = True) -> bool:
+        """Öffnet eine Sitzung; mit ``ask`` vorher Rückfrage bei ungespeicherten Änderungen."""
+        if ask and not self._may_discard():
+            return False
+        try:
+            session = load_session(path)
+        except RadonlabError as error:
+            QMessageBox.warning(self, tr("act_open_session", self.settings.language), str(error))
+            return False
+        self.workspace.load_session(session)
+        self._restore_view(session.view)
+        self.plot_view.refresh()
+        self.plot_view.fit()
+        self.session_path = Path(path)
+        self.settings.set("last_dir", str(Path(path).parent))
+        self._set_clean()
+        return True
+
+    def save_session(self) -> bool:
+        """Speichert unter dem bisherigen Namen oder fragt nach einem."""
+        if self.session_path is None:
+            return self.save_session_as()
+        return self._write_session(self.session_path)
+
+    def save_session_as(self) -> bool:
+        lang = self.settings.language
+        start = str(self.session_path or Path(self.settings.get("last_dir") or ".")
+                    / f"radonlab{SUFFIX}")
+        path, _ = QFileDialog.getSaveFileName(self, tr("act_save_as", lang), start,
+                                              f"radonlab (*{SUFFIX})")
+        return self._write_session(Path(path)) if path else False
+
+    def _write_session(self, path: Path) -> bool:
+        written = save_session(self.workspace.to_session(self.view_state()), path)
+        self.session_path = written
+        self.settings.set("last_dir", str(written.parent))
+        self._set_clean()
+        self.statusBar().showMessage(tr("session_saved", self.settings.language,
+                                        path=str(written)), 6000)
+        return True
+
+    def autosave(self) -> None:
+        """Sichert ungespeicherte Änderungen nebenbei; die eigentliche Datei bleibt unberührt."""
+        if self.dirty and self.workspace.entries():
+            self.autosave_path.parent.mkdir(parents=True, exist_ok=True)
+            save_session(self.workspace.to_session(self.view_state()), self.autosave_path)
+
+    def _offer_restore(self) -> None:
+        """Bietet nach einem Absturz die automatische Sicherung an."""
+        if not self.autosave_path.exists() or self.workspace.entries():
+            return
+        lang = self.settings.language
+        answer = QMessageBox.question(self, tr("restore_title", lang), tr("restore_text", lang))
+        if answer == QMessageBox.StandardButton.Yes and self.open_session_file(
+                self.autosave_path, ask=False):
+            self.session_path = None
+            self.dirty = True
+            self._update_title()
+
+    # Tagebuch und Notizen
+    def _event_dialog(self, event: Event) -> Event | None:
+        dialog = EventDialog(event, self.settings.tz, self.settings.language, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            return dialog.result_event()
+        return None
+
+    def edit_event(self, index: int) -> None:
+        """Bearbeitet einen Tagebuch-Eintrag; ``-1`` legt einen neuen an."""
+        if index < 0:
+            template = Event(pd.Timestamp.now(tz=self.settings.tz).floor("min"))
+        else:
+            template = self.workspace.events[index]
+        event = self._event_dialog(template)
+        if event is None:
+            return
+        if index < 0:
+            self.workspace.add_event(event)
+        else:
+            self.workspace.replace_event(index, event)
+
+    def add_event_at(self, seconds: float) -> None:
+        start = pd.Timestamp(seconds, unit="s", tz="UTC").tz_convert(self.settings.tz).floor("min")
+        event = self._event_dialog(Event(start))
+        if event is not None:
+            self.workspace.add_event(event)
+
+    def add_event_from_region(self) -> None:
+        selected = self.plot_view.selected_seconds()
+        if selected is None:
+            self.statusBar().showMessage(tr("range_needed", self.settings.language), 5000)
+            return
+        tz = self.settings.tz
+        start, end = (pd.Timestamp(value, unit="s", tz="UTC").tz_convert(tz).floor("min")
+                      for value in selected)
+        event = self._event_dialog(Event(start, end))
+        if event is not None:
+            self.workspace.add_event(event)
+
+    def add_note_at(self, seconds: float, value: float) -> None:
+        lang = self.settings.language
+        text, accepted = QInputDialog.getText(self, tr("act_note_here", lang),
+                                              tr("note_prompt", lang))
+        if accepted and text.strip():
+            time = pd.Timestamp(seconds, unit="s", tz="UTC")
+            stored = float(convert(value, self.settings.unit, BQ_M3))
+            self.workspace.add_annotation(Annotation(time, stored, text.strip()))
+
+    def show_note_menu(self, index: int, position) -> None:
+        self._note_index = index
+        self.note_menu.exec(position)
+
+    def _edit_note(self) -> None:
+        lang = self.settings.language
+        note = self.workspace.annotations[self._note_index]
+        text, accepted = QInputDialog.getText(self, tr("act_note_edit", lang),
+                                              tr("note_prompt", lang), text=note.text)
+        if accepted and text.strip():
+            self.workspace.replace_annotation(self._note_index,
+                                              Annotation(note.time, note.value, text.strip()))
+
+    def _delete_note(self) -> None:
+        self.workspace.remove_annotation(self._note_index)
+
+    def import_diary(self) -> None:
+        lang = self.settings.language
+        path, _ = QFileDialog.getOpenFileName(self, tr("diary_import", lang),
+                                              self.settings.get("last_dir"), "CSV (*.csv)")
+        if not path:
+            return
+        try:
+            events = read_events_csv(path, self.settings.tz)
+        except RadonlabError as error:
+            QMessageBox.warning(self, tr("diary_import", lang), str(error))
+            return
+        for event in events:
+            self.workspace.add_event(event)
+
+    def export_diary(self) -> None:
+        lang = self.settings.language
+        path, _ = QFileDialog.getSaveFileName(self, tr("diary_export", lang),
+                                              str(Path(self.settings.get("last_dir") or ".")
+                                                  / "tagebuch.csv"), "CSV (*.csv)")
+        if path:
+            write_events_csv(self.workspace.events, path, self.settings.tz)
+
+    # Daten und Bericht
+    def export_data(self) -> None:
+        """Schreibt die ausgewählte Reihe als CSV."""
+        lang = self.settings.language
+        entry = self.workspace.current_entry()
+        if entry is None:
+            self.statusBar().showMessage(tr("select_series_first", lang), 5000)
+            return
+        start = str(Path(self.settings.get("last_dir") or ".") / f"{entry.name}.csv")
+        path, _ = QFileDialog.getSaveFileName(self, tr("act_export_data", lang), start,
+                                              "CSV (*.csv)")
+        if path:
+            write_series_csv(entry.series, path, self.settings.unit, self.settings.tz)
+            self.statusBar().showMessage(tr("export_done", lang, path=path), 8000)
+
+    def report_input(self) -> ReportInput:
+        """Inhalt des Berichts aus dem Arbeitsbereich: sichtbare Reihen, Notizen, Tagebuch."""
+        entries = self.workspace.visible()
+        session = self.workspace.to_session()
+        extra = []
+        for tab in self.analysis_tabs:
+            if isinstance(tab, DecayTab) and tab.spec is not None:
+                extra.append((tr("tab_decay", self.settings.language), tab.spec,
+                              tab.summary.text().splitlines()))
+        title = self.session_path.stem if self.session_path else ""
+        return ReportInput(
+            series=[entry.series for entry in entries],
+            title=title,
+            notes=self.workspace.notes,
+            comments={entry.name: entry.comment for entry in entries if entry.comment},
+            events=session.events,
+            annotations=session.annotations,
+            gaps=session.gaps,
+            unit=self.settings.unit,
+            tz=self.settings.tz,
+            lang=self.settings.language,
+            thresholds=self.settings.thresholds,
+            colors={entry.name: entry.style.color or LIGHT.series[entry.slot]
+                    for entry in entries},
+            extra=extra,
+        )
+
+    def create_report(self) -> None:
+        lang = self.settings.language
+        if not self.workspace.visible():
+            self.statusBar().showMessage(tr("needs_series", lang), 5000)
+            return
+        name = (self.session_path.stem if self.session_path else "bericht") + ".html"
+        path, _ = QFileDialog.getSaveFileName(self, tr("act_report", lang),
+                                              str(Path(self.settings.get("last_dir") or ".")
+                                                  / name),
+                                              "HTML (*.html);;PDF (*.pdf)")
+        if not path:
+            return
+        report = self.report_input()
+        self.statusBar().showMessage(tr("computing", lang))
+        self.runner.submit(
+            "report", lambda: write_report(report, path),
+            lambda written: self.statusBar().showMessage(tr("export_done", lang,
+                                                            path=str(written)), 8000),
+            lambda error: QMessageBox.warning(self, tr("act_report", lang), error),
+        )
+
     # Fensterlage merken
     def _restore_layout(self) -> None:
         store = self.settings.store()
@@ -479,6 +841,12 @@ class MainWindow(QMainWindow):
             self.restoreState(state)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt-Namensschema
+        if not self._may_discard():
+            event.ignore()
+            return
+        self._autosave_timer.stop()
+        self.autosave_path.unlink(missing_ok=True)
+        self.settings.set("clean_exit", "1")
         store = self.settings.store()
         store.setValue("geometry", self.saveGeometry())
         store.setValue("window_state", self.saveState())

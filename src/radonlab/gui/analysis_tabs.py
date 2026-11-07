@@ -38,6 +38,7 @@ from radonlab.core.units import BQ_M3, convert
 from radonlab.gui.settings import Settings
 from radonlab.gui.worker import TaskRunner
 from radonlab.gui.workspace import Entry, Workspace
+from radonlab.io.session import event_tuples
 from radonlab.physics.decay import DecayOptions, fit_decay
 from radonlab.physics.leak import leak_from_decay
 from radonlab.plotting import mpl
@@ -117,7 +118,7 @@ class AnalysisTab(QWidget):
         self._timer = QTimer(self, singleShot=True, interval=200)
         self._timer.timeout.connect(self.refresh)
         for signal in (workspace.entries_changed, workspace.entry_updated,
-                       workspace.current_changed):
+                       workspace.current_changed, workspace.diary_changed):
             signal.connect(self.mark_dirty)
         settings.changed.connect(self.mark_dirty)
         self.build_controls()
@@ -148,6 +149,32 @@ class AnalysisTab(QWidget):
         elif hasattr(widget, "editingFinished"):
             widget.editingFinished.connect(self.mark_dirty)
         return widget
+
+    def state(self) -> dict:
+        """Einstellungen der Bedienelemente, zum Speichern in der Sitzung."""
+        values = {}
+        for name, widget in vars(self).items():
+            if isinstance(widget, QComboBox):
+                values[name] = widget.currentData()
+            elif isinstance(widget, QLineEdit):
+                values[name] = widget.text()
+            elif isinstance(widget, QCheckBox):
+                values[name] = widget.isChecked()
+        return values
+
+    def restore(self, values: dict) -> None:
+        """Stellt mit :meth:`state` gesicherte Einstellungen wieder her."""
+        for name, value in values.items():
+            widget = getattr(self, name, None)
+            if isinstance(widget, QComboBox):
+                index = widget.findData(value)
+                if index >= 0:
+                    widget.setCurrentIndex(index)
+            elif isinstance(widget, QLineEdit):
+                widget.setText(str(value))
+            elif isinstance(widget, QCheckBox):
+                widget.setChecked(bool(value))
+        self.mark_dirty()
 
     def retranslate(self) -> None:
         lang = self.settings.language
@@ -250,8 +277,9 @@ class ProfileTab(AnalysisTab):
     def prepare(self) -> Job:
         lang, unit, tz = self.settings.language, self.settings.unit, self.settings.tz
         position, group = self.position.currentData(), self.group.currentData()
+        events = event_tuples(self.workspace.events)
         spec = FoldSpec(position, group, _duration(self.bin.text()),
-                        _duration(self.period.text()))
+                        _duration(self.period.text()), events=events)
         if group == "all":
             entries = self.anchored(self.workspace.visible())
         else:

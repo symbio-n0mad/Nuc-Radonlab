@@ -2,8 +2,8 @@
 
 pyqtgraph rechnet Datumsachsen in der Zeitzone des Rechners. Diese Achse nutzt stattdessen die
 eingestellte Zeitzone (Standard Europe/Berlin) und deutsche oder englische Monatsnamen. Mit
-:class:`~radonlab.gui.gaps.AxisGaps` werden Beschriftungen zwischen gestauchter Achse und echter
-Zeit umgerechnet.
+:class:`~radonlab.plotting.gaps.AxisGaps` werden Beschriftungen zwischen gestauchter Achse
+und echter Zeit umgerechnet.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import numpy as np
 import pyqtgraph as pg
 
 from radonlab.core.i18n import month_names
-from radonlab.gui.gaps import AxisGaps
+from radonlab.plotting.gaps import AxisGaps
 
 
 class TimeAxis(pg.DateAxisItem):

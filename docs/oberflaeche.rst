@@ -38,8 +38,9 @@ die Darstellung: Name, Farbe, Linienstärke, Linienart.
 ``Vergleich``
    Die Kennzahlen aller sichtbaren Reihen nebeneinander.
 
-**Rechts: Kennzahlen** der ausgewählten Reihe. Sie werden im Hintergrund berechnet, das dauert
-pro Reihe etwa eine Sekunde.
+**Rechts: Kennzahlen** der ausgewählten Reihe, außerdem als Reiter **Notizen** und **Tagebuch**
+(siehe :doc:`sitzungen`). Die Kennzahlen werden im Hintergrund berechnet, das dauert pro Reihe
+etwa eine Sekunde.
 
 Der Verlauf mit der Maus
 ------------------------
@@ -67,9 +68,14 @@ Bereich aus.
 ``Achse aussparen``
    Schneidet den Zeitraum aus der Zeitachse heraus, für alle Reihen, etwa einen Urlaub ohne
    Messung. Eine gepunktete Linie markiert die Schnittstelle. ``Aussparungen aufheben`` stellt die
-   Achse wieder her. Beim Export werden Aussparungen noch nicht berücksichtigt.
+   Achse wieder her. Auch der Export und der Bericht zeigen die Aussparungen.
 ``Auf Bereich zoomen``
    Zeigt genau den Bereich.
+``Als Ereignis ins Tagebuch …``
+   Trägt den Zeitraum ins Tagebuch ein.
+
+Ein Rechtsklick außerhalb eines Bereichs bietet zusätzlich **Ereignis hier eintragen …** und
+**Notiz hier anheften …**.
 
 Gesättigte Abschnitte erscheinen als graue Fläche hinter der Kurve.
 
@@ -91,6 +97,7 @@ Export
 
 **Plot exportieren** (Strg+E) speichert die gerade sichtbare Ansicht als PDF, PNG oder SVG. Der
 Export ist immer hell, damit er sich drucken lässt, und nutzt die eigenen Farben der Reihen.
+Sitzungen, Datenexport und Bericht: siehe :doc:`sitzungen`.
 
 Für Entwickler
 --------------
@@ -101,7 +108,7 @@ nutzt pyqtgraph, weil er auch Millionen Werte flüssig zoomen muss.
 
 * :mod:`radonlab.gui.workspace`: alle geladenen Reihen; jede Ansicht hört auf seine Signale.
 * :mod:`radonlab.gui.worker`: Rechnungen im Hintergrund, veraltete Ergebnisse verfallen.
-* :mod:`radonlab.gui.gaps` und :mod:`radonlab.gui.time_axis`: ausgesparte Zeiträume und die
+* :mod:`radonlab.plotting.gaps` und :mod:`radonlab.gui.time_axis`: ausgesparte Zeiträume und die
   Zeitachse mit Zeitzone.
 * :mod:`radonlab.gui.texts`: alle Texte der Oberfläche auf Deutsch und Englisch.
 

@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import matplotlib.dates as mdates
 import numpy as np
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
-from matplotlib.ticker import NullLocator
+from matplotlib.ticker import FuncFormatter, Locator, NullLocator
 
+from radonlab.plotting.gaps import AxisGaps
 from radonlab.plotting.spec import (
     SERIES_COLORS,
     SERIES_COLORS_DARK,
@@ -139,9 +140,97 @@ def _draw_references(spec: PlotSpec, axes, theme: Theme) -> None:
         )
 
 
+_SECONDS_PER_DAY = 86400.0
+
+
+def _seconds(x) -> np.ndarray:
+    """UTC-Zeit ohne Zeitzone (datetime64) → Sekunden seit 1970."""
+    return (np.asarray(x, dtype="datetime64[ns]").astype("int64") / 1e9).astype(float)
+
+
+def _compress(spec: PlotSpec, gaps: AxisGaps) -> PlotSpec:
+    """Rechnet eine Zeitachse mit Aussparungen in gestauchte Tage seit 1970 um."""
+    def days(x):
+        return gaps.compress(_seconds(x)) / _SECONDS_PER_DAY
+
+    lines = []
+    for line in spec.lines:
+        hidden = gaps.hidden(_seconds(line.x))
+        band = None if line.band is None else tuple(np.where(hidden, np.nan, b) for b in line.band)
+        lines.append(replace(line, x=days(line.x), y=np.where(hidden, np.nan, line.y), band=band))
+    return replace(
+        spec, lines=lines, x_kind="number", x_limits=None,
+        bars=[replace(bars, x=days(bars.x)) for bars in spec.bars],
+        bands=[replace(band, x0=float(days([band.x0])[0]), x1=float(days([band.x1])[0]))
+               for band in spec.bands],
+        events=[replace(mark, x0=float(days([mark.x0])[0]),
+                        x1=None if mark.x1 is None else float(days([mark.x1])[0]))
+                for mark in spec.events],
+        notes=[replace(note, x=float(days([note.x])[0])) for note in spec.notes],
+    )
+
+
+class _GapDateLocator(Locator):
+    """Datums-Ticks auf einer gestauchten Achse: in echter Zeit wählen, dann stauchen."""
+
+    def __init__(self, gaps: AxisGaps, tz: str) -> None:
+        self.gaps, self.tz = gaps, tz
+
+    def __call__(self):
+        low, high = self.axis.get_view_interval()
+        real = self.gaps.expand(np.array([low, high]) * _SECONDS_PER_DAY) / _SECONDS_PER_DAY
+        inner = mdates.AutoDateLocator(tz=self.tz)
+        ticks = np.asarray(inner.tick_values(mdates.num2date(real[0]),
+                                             mdates.num2date(real[1])))
+        seconds = ticks * _SECONDS_PER_DAY
+        seconds = seconds[~self.gaps.hidden(seconds)]
+        return self.gaps.compress(seconds) / _SECONDS_PER_DAY
+
+
+def _gap_formatter(axes, gaps: AxisGaps, tz: str) -> FuncFormatter:
+    def label(value, _position) -> str:
+        low, high = gaps.expand(np.array(axes.get_xlim()) * _SECONDS_PER_DAY)
+        span_days = (high - low) / _SECONDS_PER_DAY
+        moment = mdates.num2date(gaps.expand([value * _SECONDS_PER_DAY])[0] / _SECONDS_PER_DAY,
+                                 tz=tz)
+        if span_days > 400:
+            return moment.strftime("%m.%Y")
+        if span_days > 4:
+            return moment.strftime("%d.%m.")
+        return moment.strftime("%d.%m. %H:%M")
+
+    return FuncFormatter(label)
+
+
+def _draw_marks(spec: PlotSpec, axes, theme: Theme) -> None:
+    """Tagebuch-Einträge und angeheftete Notizen."""
+    color = theme.series[6]
+    transform = axes.get_xaxis_transform()
+    for mark in spec.events:
+        if mark.x1 is None:
+            axes.axvline(mark.x0, color=color, linewidth=0.9, linestyle=(0, (3, 2)), zorder=2)
+            axes.text(mark.x0, 0.99, f" {mark.label}", transform=transform, rotation=90,
+                      va="top", ha="left", color=color, fontsize=7.5)
+        else:
+            axes.axvspan(mark.x0, mark.x1, color=color, alpha=0.09, zorder=1, linewidth=0)
+            axes.text(mark.x0, 0.99, f" {mark.label}", transform=transform, va="top",
+                      ha="left", color=color, fontsize=7.5)
+    for note in spec.notes:
+        axes.annotate(
+            note.text, xy=(note.x, note.y), xytext=(10, 16), textcoords="offset points",
+            fontsize=8, color=theme.text, zorder=6,
+            arrowprops={"arrowstyle": "-", "color": theme.muted, "linewidth": 0.8},
+            bbox={"facecolor": theme.surface, "edgecolor": theme.grid, "pad": 2.0},
+        )
+
+
 def _draw_axes(spec: PlotSpec, axes, theme: Theme) -> None:
     """Zeichnet ein einzelnes Diagramm in vorhandene Achsen."""
     axes.set_facecolor(theme.surface)
+    gaps = AxisGaps(spec.gaps) if spec.x_kind == "time" else AxisGaps()
+    time_with_gaps = bool(gaps)
+    if time_with_gaps:
+        spec = _compress(spec, gaps)
     _draw_lines(spec, axes, theme)
     _draw_bars(spec, axes, theme)
 
@@ -204,11 +293,17 @@ def _draw_axes(spec: PlotSpec, axes, theme: Theme) -> None:
     for side in ("top", "right", "left"):
         axes.spines[side].set_visible(False)
     axes.spines["bottom"].set_color(theme.muted)
+    _draw_marks(spec, axes, theme)
     if spec.x_kind == "time":
         axes.xaxis_date(tz=spec.tz)
         locator = mdates.AutoDateLocator(tz=spec.tz)
         axes.xaxis.set_major_locator(locator)
         axes.xaxis.set_major_formatter(mdates.ConciseDateFormatter(locator, tz=spec.tz))
+    elif time_with_gaps:
+        axes.xaxis.set_major_locator(_GapDateLocator(gaps, spec.tz))
+        axes.xaxis.set_major_formatter(_gap_formatter(axes, gaps, spec.tz))
+        for cut in gaps.cuts() / _SECONDS_PER_DAY:
+            axes.axvline(cut, color=theme.muted, linewidth=1.4, linestyle=(0, (1, 2)), zorder=4)
 
 
 def _needs_legend(spec: PlotSpec) -> bool:

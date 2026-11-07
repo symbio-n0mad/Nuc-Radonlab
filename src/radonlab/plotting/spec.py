@@ -117,6 +117,24 @@ class VerticalLine:
 
 
 @dataclass
+class EventMark:
+    """Tagebuch-Eintrag im Plot: Zeitpunkt (``x1`` ``None``) oder Zeitraum."""
+
+    x0: object
+    x1: object | None
+    label: str
+
+
+@dataclass
+class Note:
+    """Angeheftete Notiz an Position ``(x, y)``."""
+
+    x: object
+    y: float
+    text: str
+
+
+@dataclass
 class PlotSpec:
     """Vollständige Beschreibung eines Diagramms.
 
@@ -150,6 +168,9 @@ class PlotSpec:
     note: str = ""
     tz: str = DEFAULT_TZ
     legend: bool = False
+    events: list[EventMark] = field(default_factory=list)
+    notes: list[Note] = field(default_factory=list)
+    gaps: list[tuple[float, float]] = field(default_factory=list)
 
 
 @dataclass
@@ -233,6 +254,9 @@ def timeseries_spec(
     thresholds: tuple[float, ...] = (),
     smooth_h: float | None = None,
     lang: str = "de",
+    events=(),
+    annotations=(),
+    gaps=(),
 ) -> PlotSpec:
     """Beschreibt den Zeitverlauf einer oder mehrerer Messreihen.
 
@@ -246,6 +270,9 @@ def timeseries_spec(
         thresholds: Bezugslinien in Bq/m³.
         smooth_h: Fenster eines zusätzlichen gleitenden Mittels in Stunden.
         lang: Sprache der Beschriftung.
+        events: Tagebuch-Einträge (:class:`radonlab.io.session.Event`), nur auf der Datumsachse.
+        annotations: Angeheftete Notizen (:class:`radonlab.io.session.Annotation`).
+        gaps: Ausgesparte Zeiträume als ``(beginn, ende)`` mit Zeitzone.
 
     Raises:
         RadonlabError: Zu viele Reihen, oder Datum/Uhrzeit ohne Zeitanker.
@@ -293,6 +320,16 @@ def timeseries_spec(
                 spec.bands.append(Band(x[first], x[stop - 1], tr("saturation", lang)))
 
     spec.references = _references(thresholds, unit)
+    if is_time:
+        def utc(stamp):
+            return None if stamp is None else np.datetime64(
+                stamp.tz_convert("UTC").tz_localize(None).to_datetime64())
+
+        spec.events = [EventMark(utc(event.start), utc(event.end), event.label())
+                       for event in events]
+        spec.notes = [Note(utc(item.time), float(convert(item.value, BQ_M3, unit)), item.text)
+                      for item in annotations]
+        spec.gaps = [(start.timestamp(), end.timestamp()) for start, end in gaps]
     return spec
 
 

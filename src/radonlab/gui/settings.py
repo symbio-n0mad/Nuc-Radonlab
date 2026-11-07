@@ -17,6 +17,7 @@ DEFAULTS = {
     "thresholds": "100,300",
     "tz": DEFAULT_TZ,
     "last_dir": "",
+    "clean_exit": "1",
 }
 
 
