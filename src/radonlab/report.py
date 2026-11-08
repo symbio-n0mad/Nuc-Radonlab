@@ -106,6 +106,10 @@ def build_sections(report: ReportInput) -> list[Section]:
     header = [tr(key, lang) for key in ("col_series", "col_source", "col_device", "col_period",
                                         "col_comment")]
     paragraphs = [part.strip() for part in report.notes.split("\n\n") if part.strip()]
+    stations = sorted({str(item.metadata.get("station_name", "")) for item in series
+                       if item.metadata.get("format") == "dwd"})
+    if stations:
+        paragraphs.append(tr("dwd_attribution", lang, stations=", ".join(stations)))
     sections.append(Section(tr("sec_overview", lang), paragraphs, (header, overview_rows)))
 
     summaries = [summarize(item, thresholds=report.thresholds, tz=tz) for item in series]

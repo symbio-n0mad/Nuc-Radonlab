@@ -56,6 +56,28 @@ Kommandozeile hängt ``--dwd`` sie an jeden Befehl an:
 Woher die Daten kommen, welche Größen es gibt und wie sie zwischengespeichert werden:
 :mod:`radonlab.io.dwd`. Gesendet wird dabei nur die Anfrage an den DWD-Server.
 
+Muss das gepflegt werden?
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Der DWD bietet keine Programmierschnittstelle mit Schlüssel, sondern einen frei zugänglichen
+Dateiserver (Open Data, Climate Data Center). radonlab liest dort Verzeichnislisten,
+Stationslisten und ZIP-Dateien. Solange der DWD diesen Aufbau beibehält, ist nichts zu tun; er ist
+seit vielen Jahren gleich. Stellt der DWD um, gilt:
+
+* radonlab meldet das mit dem Hinweis auf den Abschnitt „Wartung“ bei :mod:`radonlab.io.dwd`.
+  Alles andere funktioniert weiter. Bereits geladene Wetterdaten stecken in den gespeicherten
+  Sitzungen.
+* Anzupassen sind dann nur die Angaben oben in ``src/radonlab/io/dwd.py``: Adresse, Kürzel und
+  Spaltennamen.
+* Ob alles noch passt, prüft ein Online-Test (lädt wenige kleine Dateien):
+
+  .. code-block:: bash
+
+     RADONLAB_ONLINE=1 pytest tests/test_dwd_online.py
+
+Die Nutzung ist frei, verlangt wird nur die Quellenangabe „Deutscher Wetterdienst“. Der Bericht
+fügt sie automatisch ein, sobald DWD-Reihen dabei sind.
+
 Differenzen
 -----------
 

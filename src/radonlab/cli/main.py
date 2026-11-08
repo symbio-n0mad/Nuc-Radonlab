@@ -2,7 +2,10 @@
 
 Befehle: ``info`` (Kennzahlen), ``plot`` (Zeitverlauf), ``profile`` (Tages-, Wochen- oder
 Zyklusverlauf), ``means`` (Mittel je Zeitraum), ``heatmap``, ``spectrum`` (Periodogramm),
-``decompose`` (Zerlegung), ``decay`` (Halbwertszeit und Dichtigkeit) und ``report`` (Bericht).
+``decompose`` (Zerlegung), ``decay`` (Halbwertszeit und Dichtigkeit), ``correlate``
+(Zusammenhänge), ``buildup`` (Anstieg), ``ventilation`` (Lüftungen), ``airchange``
+(Luftwechsel als Zeitreihe), ``building`` (Gebäudemittel), ``whatif`` (Lüftungsrechner),
+``source`` (Quellstärke ohne Fit), ``calibrate`` (Kalibrierkurve) und ``report`` (Bericht).
 ``radonlab BEFEHL --help`` zeigt alle Optionen.
 
 Als Eingabe gehen Messdateien und gespeicherte Sitzungen (``.rdeproj``). Aus einer Sitzung kommen
@@ -27,6 +30,8 @@ from radonlab.analysis.stats import summarize
 from radonlab.cli.patterns import HANDLERS, emit
 from radonlab.cli.physics import describe_correlation, run_decay
 from radonlab.cli.report import format_table
+from radonlab.cli.room import HANDLERS as ROOM_HANDLERS
+from radonlab.cli.room import STANDALONE, add_commands, run_standalone
 from radonlab.core.durations import parse_duration_h
 from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import tr
@@ -46,7 +51,7 @@ def _thresholds(text: str) -> tuple[float, ...]:
 
 
 #: Befehle, die Kalenderzeit brauchen und ohne Zeitanker nicht rechnen können.
-NEEDS_ANCHOR = {"profile", "means", "heatmap", "decompose", "correlate"}
+NEEDS_ANCHOR = {"profile", "means", "heatmap", "decompose", "correlate", "building"}
 
 
 def _duration(text: str) -> float:
@@ -240,6 +245,8 @@ def _build_parser() -> argparse.ArgumentParser:
     correlation.add_argument("--grid", type=_duration, metavar="DAUER",
                              help="Gemeinsames Raster (Standard: gröbster Messabstand)")
 
+    add_commands(commands, common, output)
+
     report = commands.add_parser("report", parents=[common],
                                  help="Bericht als HTML oder PDF schreiben")
     report.add_argument("-o", "--output", type=Path, required=True,
@@ -421,10 +428,13 @@ def _run_report(args: argparse.Namespace, series_list: list[Series]) -> None:
 def main(argv: list[str] | None = None) -> int:
     """Einstiegspunkt. Gibt den Exit-Code zurück: 0 ist Erfolg, 1 ein Fehler."""
     args = _build_parser().parse_args(argv)
+    if args.command in STANDALONE:
+        return run_standalone(args)
     try:
         series_list, failed = _load_all(args)
         handlers = {"info": _run_info, "plot": _run_plot, "decay": run_decay,
-                    "report": _run_report, "correlate": _run_correlate, **HANDLERS}
+                    "report": _run_report, "correlate": _run_correlate, **HANDLERS,
+                    **ROOM_HANDLERS}
         if series_list:
             handlers[args.command](args, series_list)
     except RadonlabError as error:

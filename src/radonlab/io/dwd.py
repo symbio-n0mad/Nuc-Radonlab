@@ -30,6 +30,36 @@ Messgrößen
 
 Für den Einfluss auf ein Gebäude zählt der Druck auf Stationshöhe (``pressure``), nicht der auf
 Meereshöhe umgerechnete.
+
+Nutzungsbedingungen
+-------------------
+
+Die Daten sind frei nutzbar (Verordnung zur Festlegung der Nutzungsbestimmungen für die
+Bereitstellung von Geodaten des Bundes, GeoNutzV). Verlangt ist nur die Quellenangabe
+„Deutscher Wetterdienst“; der Bericht fügt sie automatisch ein.
+
+Wartung
+-------
+
+Es gibt keine Programmierschnittstelle mit Schlüssel oder Version, sondern einen Dateiserver.
+radonlab hängt von dessen Aufbau ab, der seit Jahren unverändert ist. Ändert der DWD ihn, meldet
+radonlab einen Hinweis auf diesen Abschnitt statt eines unverständlichen Fehlers. Alles, was
+dann anzupassen wäre, steht oben in diesem Modul:
+
+* :data:`BASE_URL`: Wurzel der Stundenwerte.
+* :data:`PARAMETERS`: Verzeichnis, Kürzel im Dateinamen und Spaltenname je Messgröße.
+* ``_STATION_LINE``: Aufbau einer Zeile der Stationsliste.
+* Dateinamen ``stundenwerte_<KÜRZEL>_<STATION>_…zip`` und ``produkt_*.txt`` im ZIP,
+  Zeitspalte ``MESS_DATUM`` (``JJJJMMTTHH``, UTC), fehlende Werte ``-999``.
+
+Prüfen lässt sich der Aufbau mit dem Online-Test (lädt wenige kleine Dateien):
+
+.. code-block:: bash
+
+   RADONLAB_ONLINE=1 pytest tests/test_dwd_online.py
+
+Die Beschreibung des DWD steht in den Ordnern selbst (``DESCRIPTION_*.pdf``) und unter
+https://opendata.dwd.de/climate_environment/CDC/Readme_intro_CDC_ftp.pdf.
 """
 
 from __future__ import annotations
@@ -38,6 +68,7 @@ import io
 import math
 import re
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from collections.abc import Callable
@@ -55,6 +86,9 @@ BASE_URL = ("https://opendata.dwd.de/climate_environment/CDC/observations_german
             "hourly/")
 USER_AGENT = f"radonlab/{__version__}"
 RECENT_MAX_AGE_S = 86400
+#: Hinweis, wenn der DWD seine Ablage offenbar umgestellt hat.
+CHANGED = ("Vermutlich hat der DWD seine Ablage umgestellt; siehe Doku, Abschnitt "
+           "„Wartung“ bei radonlab.io.dwd.")
 
 #: Schlüssel → (Verzeichnis, Kürzel im Dateinamen, Spalte, Größe, Einheit, Anzeigename)
 PARAMETERS = {
@@ -100,6 +134,10 @@ def http_fetch(url: str) -> bytes:
     try:
         with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 - feste Quelle
             return response.read()
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            raise RadonlabError(f"Beim DWD nicht gefunden: {url}. {CHANGED}") from None
+        raise RadonlabError(f"DWD nicht erreichbar ({error}).") from None
     except OSError as error:
         raise RadonlabError(f"DWD nicht erreichbar ({error}).") from None
 
@@ -129,7 +167,10 @@ class Client:
         """Alle Stationen, die die Messgröße liefern oder geliefert haben."""
         folder, code = PARAMETERS[parameter][:2]
         url = f"{BASE_URL}{folder}/recent/{code}_Stundenwerte_Beschreibung_Stationen.txt"
-        return parse_stations(self._cached(url, RECENT_MAX_AGE_S).decode("latin-1"))
+        stations = parse_stations(self._cached(url, RECENT_MAX_AGE_S).decode("latin-1"))
+        if not stations:
+            raise RadonlabError(f"Die Stationsliste des DWD ist leer oder unlesbar. {CHANGED}")
+        return stations
 
     def _files(self, folder: str, period: str) -> list[str]:
         listing = self._cached(f"{BASE_URL}{folder}/{period}/", RECENT_MAX_AGE_S)
@@ -139,7 +180,11 @@ class Client:
         folder, code = PARAMETERS[parameter][:2]
         frames = []
         for period in ("historical", "recent"):
-            for name in self._files(folder, period):
+            names = self._files(folder, period)
+            if not names:
+                raise RadonlabError(f"Im DWD-Ordner {folder}/{period} liegen keine ZIP-Dateien. "
+                                    f"{CHANGED}")
+            for name in names:
                 if f"_{code}_{station}_" in name:
                     max_age = RECENT_MAX_AGE_S if period == "recent" else None
                     data = self._cached(f"{BASE_URL}{folder}/{period}/{name}", max_age)
@@ -168,6 +213,8 @@ class Client:
             if key not in products:
                 products[key] = self._product(parameter, station.id)
             frame = products[key]
+            if column not in frame:
+                raise RadonlabError(f"DWD-Datei ohne Spalte {column}. {CHANGED}")
             values = frame.loc[(frame.index >= low) & (frame.index <= high), column]
             if values.dropna().empty:
                 raise RadonlabError(f"{station.name}: keine {label}-Werte im Zeitraum.")

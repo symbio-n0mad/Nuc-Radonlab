@@ -62,10 +62,12 @@ from radonlab.gui.dialogs import AnchorDialog, StyleDialog
 from radonlab.gui.diary import DiaryPanel, EventDialog, NotesPanel
 from radonlab.gui.importer import ImportWizard, matching_profile, profiles_dir
 from radonlab.gui.plot_view import TimeSeriesView
+from radonlab.gui.room_tabs import BuildupTab, VentilationTab
 from radonlab.gui.sensors import DifferenceDialog, WeatherDialog
 from radonlab.gui.series_panel import SeriesPanel
 from radonlab.gui.settings import Settings, parse_thresholds
 from radonlab.gui.stats_panel import StatsPanel
+from radonlab.gui.tools import BuildingDialog, CalibrationDialog, WhatIfDialog
 from radonlab.gui.worker import TaskRunner
 from radonlab.gui.workspace import Workspace
 from radonlab.io.dwd import Client as DwdClient
@@ -142,8 +144,13 @@ class MainWindow(QMainWindow):
         self.analysis_tabs: list[AnalysisTab] = [
             cls(self.workspace, settings, self.runner)
             for cls in (ProfileTab, MeansTab, HeatmapTab, SpectrumTab, DecomposeTab, DecayTab,
-                        CorrelationTab)
+                        BuildupTab, VentilationTab, CorrelationTab)
         ]
+        self.buildup_tab = next(tab for tab in self.analysis_tabs if isinstance(tab, BuildupTab))
+        self.ventilation_tab = next(tab for tab in self.analysis_tabs
+                                    if isinstance(tab, VentilationTab))
+        self.ventilation_tab.suggest = lambda: self.buildup_tab.last
+        self._calibration: CalibrationDialog | None = None
         self.compare_panel = StatsPanel(self.workspace, settings, self.runner)
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
@@ -243,6 +250,9 @@ class MainWindow(QMainWindow):
         self.act_open = self._action("act_open", self.open_files, QKeySequence.StandardKey.Open)
         self.act_weather = self._action("act_weather", self.load_weather)
         self.act_difference = self._action("act_difference", self.add_difference)
+        self.act_whatif = self._action("act_whatif", self.show_whatif)
+        self.act_building = self._action("act_building", self.add_building_mean)
+        self.act_calibration = self._action("act_calibration", self.show_calibration)
         self.act_export = self._action("act_export", self.export_plot, "Ctrl+E")
         self.act_quit = self._action("act_quit", self.close, QKeySequence.StandardKey.Quit)
         self.act_thresholds = self._action("act_thresholds", self.edit_thresholds)
@@ -297,6 +307,8 @@ class MainWindow(QMainWindow):
         self.menu_file.addAction(self.act_quit)
         self.menu_data = bar.addMenu("")
         self.menu_data.addActions([self.act_open, self.act_weather, self.act_difference])
+        self.menu_tools = bar.addMenu("")
+        self.menu_tools.addActions([self.act_whatif, self.act_building, self.act_calibration])
         self.menu_view = bar.addMenu("")
         self.submenus = {}
         for setting in ("unit", "theme", "language"):
@@ -368,6 +380,7 @@ class MainWindow(QMainWindow):
         self.menu_view.setTitle(tr("menu_view", lang))
         self.menu_help.setTitle(tr("menu_help", lang))
         self.menu_data.setTitle(tr("menu_data", lang))
+        self.menu_tools.setTitle(tr("menu_tools", lang))
         for setting, key in (("unit", "menu_unit"), ("theme", "menu_theme"),
                              ("language", "menu_language")):
             self.submenus[setting].setTitle(tr(key, lang))
@@ -381,7 +394,8 @@ class MainWindow(QMainWindow):
         self._update_title()
         for index, key in enumerate(("tab_series", "tab_profile", "tab_means", "tab_heatmap",
                                      "tab_spectrum", "tab_decompose", "tab_decay",
-                                     "tab_correlation", "tab_compare")):
+                                     "tab_buildup", "tab_ventilation", "tab_correlation",
+                                     "tab_compare")):
             self.tabs.setTabText(index, tr(key, lang))
         self.drop_hint.setText(tr("drop_hint", lang))
         self.xmode_label.setText(f" {tr('xmode', lang)} ")
@@ -522,6 +536,36 @@ class MainWindow(QMainWindow):
             self.workspace.add_series(difference(first, second))
         except RadonlabError as error:
             QMessageBox.warning(self, tr("difference_title", lang), str(error))
+
+    def show_whatif(self) -> None:
+        """Lüftungsrechner; übernimmt Quellstärke und Luftwechsel aus dem Reiter „Anstieg“."""
+        dialog = WhatIfDialog(self.settings.unit, self.settings.language, self.theme,
+                              lambda: self.buildup_tab.last, self)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.show()
+
+    def add_building_mean(self) -> None:
+        """Volumengewichtetes Gebäudemittel als neue Reihe (BfS-Formeln 12/13)."""
+        lang = self.settings.language
+        dialog = BuildingDialog(self.workspace, lang, self)
+        while dialog.exec() == QDialog.DialogCode.Accepted:
+            try:
+                message = dialog.run()
+            except RadonlabError as error:
+                QMessageBox.warning(self, tr("building_title", lang), str(error))
+                continue
+            if message:
+                QMessageBox.information(self, tr("building_title", lang), message)
+            self.plot_view.refresh()
+            break
+
+    def show_calibration(self) -> None:
+        """Kalibrierkurve; der Dialog behält seine Tabelle, solange das Fenster offen ist."""
+        if self._calibration is None:
+            self._calibration = CalibrationDialog(self.workspace, self.settings.language,
+                                                  self.theme, self)
+        self._calibration.show()
+        self._calibration.raise_()
 
     def open_files(self) -> None:
         paths, _ = QFileDialog.getOpenFileNames(self, tr("act_open", self.settings.language),
@@ -871,8 +915,10 @@ class MainWindow(QMainWindow):
         session = self.workspace.to_session()
         extra = []
         for tab in self.analysis_tabs:
-            if isinstance(tab, DecayTab) and tab.spec is not None:
-                extra.append((tr("tab_decay", self.settings.language), tab.spec,
+            keys = {DecayTab: "tab_decay", BuildupTab: "tab_buildup",
+                    VentilationTab: "tab_ventilation"}
+            if type(tab) in keys and tab.spec is not None:
+                extra.append((tr(keys[type(tab)], self.settings.language), tab.spec,
                               tab.summary.text().splitlines()))
         title = self.session_path.stem if self.session_path else ""
         return ReportInput(

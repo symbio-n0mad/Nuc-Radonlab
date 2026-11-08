@@ -17,6 +17,7 @@ im Programmieren hast. Jede Formel steht unter :doc:`kennzahlen`, jeweils mit Li
    kennzahlen
    muster
    physik
+   raum
    sitzungen
    sensoren
    oberflaeche

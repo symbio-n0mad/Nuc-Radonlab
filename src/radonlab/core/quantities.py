@@ -50,6 +50,8 @@ _REGISTRY: dict[str, Quantity] = {
         Quantity("co2", "CO₂", "CO₂", "ppm"),
         Quantity("wind_speed", "Windgeschwindigkeit", "Wind speed", "m/s"),
         Quantity("precipitation", "Niederschlag", "Precipitation", "mm"),
+        Quantity("air_exchange", "Luftwechsel", "Air exchange rate", "1/h"),
+        Quantity("source_rate", "Quellstärke", "Source strength", "Bq/(m³·h)"),
     )
 }
 

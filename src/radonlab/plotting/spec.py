@@ -59,6 +59,7 @@ class Line:
         markers: Punkte an den Werten zeigen.
         color: Eigene Farbe statt der Farbe des Platzes ``slot``.
         width: Eigene Linienstärke in Punkt.
+        errors, x_errors: Fehlerbalken (eine Standardabweichung) in y bzw. x.
     """
 
     x: np.ndarray
@@ -72,6 +73,8 @@ class Line:
     markers: bool = False
     color: str | None = None
     width: float | None = None
+    errors: np.ndarray | None = None
+    x_errors: np.ndarray | None = None
 
 
 @dataclass

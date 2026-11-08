@@ -82,6 +82,30 @@ Physik
 .. automodule:: radonlab.physics.leak
    :members:
 
+.. automodule:: radonlab.physics.buildup
+   :members:
+
+.. automodule:: radonlab.physics.calibration
+   :members:
+
+.. automodule:: radonlab.physics.pumping
+   :members:
+
+.. automodule:: radonlab.physics.room
+   :members:
+
+.. automodule:: radonlab.physics.ventilation
+   :members:
+
+.. automodule:: radonlab.physics.whatif
+   :members:
+
+.. automodule:: radonlab.plotting.room_spec
+   :members:
+
+.. automodule:: radonlab.cli.room
+   :members:
+
 Oberfläche
 ----------
 
@@ -113,4 +137,10 @@ Oberfläche
    :members:
 
 .. automodule:: radonlab.gui.sensors
+   :members:
+
+.. automodule:: radonlab.gui.room_tabs
+   :members:
+
+.. automodule:: radonlab.gui.tools
    :members:

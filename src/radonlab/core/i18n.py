@@ -155,7 +155,134 @@ _TEXTS = {
     "verdict_ok": ("in Ordnung", "ok"),
     "verdict_warning": ("Achtung", "warning"),
     "verdict_untestable": ("nicht prüfbar", "untestable"),
+    # Anstieg, Raum, Lüften, Kalibrierung
+    "title_buildup": ("Anstieg", "Build-up"),
+    "c_inf_ref": ("Endwert", "Final value"),
+    "buildup_rate_line": (
+        "Rate Λ = 1/τ = {r:.5f} ± {s:.5f} 1/h (Zeitkonstante τ = {tau:.1f} h)",
+        "Rate Λ = 1/τ = {r:.5f} ± {s:.5f} 1/h (time constant τ = {tau:.1f} h)",
+    ),
+    "buildup_values_line": (
+        "Anfangswert {c0:.0f} {unit}, Endwert {cinf:.0f} ± {sc:.0f} {unit}",
+        "Initial value {c0:.0f} {unit}, final value {cinf:.0f} ± {sc:.0f} {unit}",
+    ),
+    "buildup_thoron_line": ("Pb-212-Anteil am Endwert: {a:.0f} {unit}",
+                            "Pb-212 share of the final value: {a:.0f} {unit}"),
+    "room_exchange_line": ("Luftwechsel k = {k:.3f} ± {s:.3f} 1/h",
+                           "Air exchange rate k = {k:.3f} ± {s:.3f} 1/h"),
+    "vessel_exchange_line": ("Leckrate λ_L = {k:.5f} ± {s:.5f} 1/h",
+                             "Leak rate λ_L = {k:.5f} ± {s:.5f} 1/h"),
+    "source_line": ("Quellstärke Q = E/V = {q:.2f} ± {s:.2f} Bq/(m³·h)",
+                    "Source strength Q = E/V = {q:.2f} ± {s:.2f} Bq/(m³·h)"),
+    "source_upper": (" (Obergrenze, Radon außen nicht angegeben)",
+                     " (upper limit, outdoor radon not given)"),
+    "source_total_line": ("Quelle insgesamt E = {e:.1f} Bq/h", "Total source E = {e:.1f} Bq/h"),
+    "title_ventilation": ("Lüftungen", "Airing events"),
+    "vent_marks": ("Lüftung (Tiefpunkt)", "Airing (trough)"),
+    "vent_by_hour": ("Lüftungen nach Uhrzeit", "Airings by time of day"),
+    "axis_count": ("Anzahl", "Count"),
+    "vent_count_line": ("{n} Lüftungen in {days:.0f} Tagen, {week:.1f} je Woche",
+                        "{n} airings in {days:.0f} days, {week:.1f} per week"),
+    "vent_depth_line": ("Typische Tiefe {d:.0f} {unit} ({rel:.0%} des Niveaus davor)",
+                        "Typical depth {d:.0f} {unit} ({rel:.0%} of the level before)"),
+    "vent_recovery_line": ("Erholung (63 % wieder aufgeholt) nach typisch {h:.1f} h",
+                           "Recovery (63 % regained) typically after {h:.1f} h"),
+    "vent_exchange_line": (
+        "Je Lüftung mindestens {n:.2f}-facher Luftaustausch, Luftwechsel dabei mindestens "
+        "{k:.2f} 1/h",
+        "Per airing at least {n:.2f} air changes, air exchange rate at least {k:.2f} 1/h",
+    ),
+    "vent_hour_line": ("Meist gelüftet gegen {h} Uhr", "Most airings around {h}:00"),
+    "vent_none": ("Keine Lüftungen erkannt.", "No airing events found."),
+    "vent_lower_note": (
+        "Stundenwerte zeigen kurze Lüftungen nur flach: Luftaustausch und Luftwechsel sind "
+        "Untergrenzen.",
+        "Hourly values flatten short airings: air changes and exchange rate are lower limits.",
+    ),
+    "vent_event_line": (
+        "{time}: {pre:.0f} → {trough:.0f} {unit} ({rel:.0%}), Erholung {rec}",
+        "{time}: {pre:.0f} → {trough:.0f} {unit} ({rel:.0%}), recovery {rec}",
+    ),
+    "title_airchange": ("Luftwechsel (BfS-Formel 3)", "Air exchange rate (BfS formula 3)"),
+    "title_source_series": ("Quellstärke als Zeitreihe", "Source strength over time"),
+    "series_summary_line": (
+        "{label} (Filter {f:g} h): Median {m:.3g} {unit}, 10–90 % {lo:.3g} bis {hi:.3g} {unit}",
+        "{label} (filter {f:g} h): median {m:.3g} {unit}, 10–90 % {lo:.3g} to {hi:.3g} {unit}",
+    ),
+    "building_line": ("Gebäudemittel aus {n} Räumen ({v:g} m³): Mittel {c:.0f} {unit}",
+                      "Building mean of {n} rooms ({v:g} m³): mean {c:.0f} {unit}"),
+    "building_source_line": ("Mittlere Quellstärke des Gebäudes (Formel 12): {q:.2f} Bq/(m³·h)",
+                             "Mean building source strength (formula 12): {q:.2f} Bq/(m³·h)"),
+    "building_name": ("Gebäudemittel", "Building mean"),
+    "title_whatif": ("Was wäre, wenn …", "What if …"),
+    "whatif_hourly": ("Stundenmittel (wie das Gerät)", "Hourly means (as the device)"),
+    "whatif_without": ("ohne Lüften", "without airing"),
+    "whatif_label": ("{n}× lüften", "{n}× airing"),
+    "whatif_line": (
+        "{label}: Mittel {mean:.0f} {unit} ({red:.0%} weniger als ohne Lüften), "
+        "zwischen {low:.0f} und {high:.0f} {unit}",
+        "{label}: mean {mean:.0f} {unit} ({red:.0%} less than without airing), "
+        "between {low:.0f} and {high:.0f} {unit}",
+    ),
+    "whatif_without_line": ("Ohne Lüften: {c:.0f} {unit}", "Without airing: {c:.0f} {unit}"),
+    "whatif_needed": ("Für höchstens {t:.0f} {unit} im Mittel: {n}-mal am Tag lüften",
+                      "For a mean of at most {t:.0f} {unit}: air {n} times a day"),
+    "whatif_impossible": ("Auch {n}-mal am Tag lüften reicht für {t:.0f} {unit} nicht.",
+                          "Even {n} airings a day do not reach {t:.0f} {unit}."),
+    "two_point_line": ("Quellstärke aus zwei Werten (BfS-Formel 10): Q = {q:.2f} Bq/(m³·h)",
+                       "Source strength from two values (BfS formula 10): Q = {q:.2f} Bq/(m³·h)"),
+    "flow_line": (
+        "Volumenstrom (BfS-Formeln 7/8): k = {k:.3f} 1/h, Q = {q:.2f} Bq/(m³·h)",
+        "Flow rate (BfS formulas 7/8): k = {k:.3f} 1/h, Q = {q:.2f} Bq/(m³·h)",
+    ),
+    "title_calibration": ("Kalibrierkurve", "Calibration curve"),
+    "axis_a_over_l": ("A/L_eff [mm]", "A/L_eff [mm]"),
+    "axis_leak_rate": ("Leckrate λ_L [1/h]", "Leak rate λ_L [1/h]"),
+    "cal_points": ("Versuche", "Experiments"),
+    "cal_fit": ("Gerade mit 95-%-Band", "Line with 95 % band"),
+    "cal_theory": ("reine Diffusion", "pure diffusion"),
+    "cal_unknown": ("eingeordnet", "classified"),
+    "cal_slope_line": (
+        "Steigung s = {s:.3e} ± {ss:.1e} 1/(h·mm), Grunddichtigkeit λ₀ = {b:.5f} ± {sb:.5f} 1/h",
+        "Slope s = {s:.3e} ± {ss:.1e} 1/(h·mm), base leak λ₀ = {b:.5f} ± {sb:.5f} 1/h",
+    ),
+    "cal_chi_line": ("Fitgüte: χ²_red = {chi:.2f}", "Fit quality: χ²_red = {chi:.2f}"),
+    "cal_diffusion_line": (
+        "Effektiver Diffusionskoeffizient D = {d:.2e} ± {sd:.1e} m²/s (Literatur 1,1·10⁻⁵): "
+        "{verdict}",
+        "Effective diffusion coefficient D = {d:.2e} ± {sd:.1e} m²/s (literature 1.1e-5): "
+        "{verdict}",
+    ),
+    "cal_diffusion_ok": ("passt zu reiner Diffusion", "consistent with pure diffusion"),
+    "cal_diffusion_high": ("deutlich mehr, vermutlich zusätzlich Konvektion (Atmen)",
+                           "clearly higher, probably additional convection (breathing)"),
+    "cal_diffusion_low": ("deutlich weniger, Löcher teils verstopft oder Volumen falsch?",
+                          "clearly lower, holes partly blocked or wrong volume?"),
+    "cal_predict_line": (
+        "{name}: λ_L = {l:.5f} 1/h → A/L_eff = {x:.3f} ± {sx:.3f} mm",
+        "{name}: λ_L = {l:.5f} 1/h → A/L_eff = {x:.3f} ± {sx:.3f} mm",
+    ),
+    "cal_hole_line": ("  gleichwertiges Loch {d:.2f} mm bei {w:g} mm Wand",
+                      "  equivalent hole {d:.2f} mm in a {w:g} mm wall"),
+    "pumping_line": (
+        "Atmen durch Druck{temp}: im Mittel {r:.5f} 1/h, das sind {share} der Leckrate",
+        "Breathing from pressure{temp}: mean {r:.5f} 1/h, i.e. {share} of the leak rate",
+    ),
+    "pumping_temp": (" und Temperatur", " and temperature"),
+    "pumping_parts": (
+        "  (Druck allein {p:.5f} 1/h{t}; Druckspanne {range:.1f} hPa; Untergrenze, da "
+        "Stundenwerte)",
+        "  (pressure alone {p:.5f} 1/h{t}; pressure range {range:.1f} hPa; lower limit, hourly "
+        "values)",
+    ),
+    "pumping_temp_part": (", Temperatur allein {t:.5f} 1/h", ", temperature alone {t:.5f} 1/h"),
     # Bericht
+    "dwd_attribution": (
+        "Wetterdaten: Deutscher Wetterdienst (DWD), Climate Data Center, Open Data; "
+        "Station {stations}.",
+        "Weather data: Deutscher Wetterdienst (DWD), Climate Data Center, open data; "
+        "station {stations}.",
+    ),
     "report_title": ("Radon-Auswertung", "Radon analysis"),
     "report_created": ("Erstellt am {date} mit radonlab {version}",
                        "Created on {date} with radonlab {version}"),

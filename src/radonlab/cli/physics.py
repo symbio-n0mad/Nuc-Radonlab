@@ -4,17 +4,22 @@ from __future__ import annotations
 
 import argparse
 
+from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import tr
 from radonlab.core.series import Series
 from radonlab.core.units import BQ_M3, convert
 from radonlab.physics.decay import DecayOptions, DecayResult, fit_decay
-from radonlab.physics.leak import LeakResult, leak_from_decay
+from radonlab.physics.leak import LeakResult, leak_from_decay, offset_check
+from radonlab.physics.pumping import PumpingResult, decay_window, pumping_rate
 from radonlab.plotting.spec import decay_spec
 
 
 def describe_decay(decay: DecayResult, leak: LeakResult | None, unit: str, lang: str,
-                   wall_mm: float | None = None) -> list[str]:
+                   wall_mm: float | None = None,
+                   pumping: PumpingResult | None = None) -> list[str]:
     """Ergebnis als Textzeilen, wie in Kommandozeile und Oberfläche gezeigt."""
+    from radonlab.cli.room import describe_pumping
+
     def conc(value: float) -> float:
         return float(convert(value, BQ_M3, unit))
 
@@ -54,8 +59,11 @@ def describe_decay(decay: DecayResult, leak: LeakResult | None, unit: str, lang:
             lines.append("  " + tr("leak_offset_line", lang, bl=conc(leak.offset_from_leak),
                                    br=conc(leak.offset_rest), e=leak.source_per_volume,
                                    unit=unit))
+        if pumping is not None:
+            lines += ["  " + line for line in describe_pumping(pumping, leak.lambda_leak, lang)]
     lines.append(f"{tr('checks_title', lang)}:")
-    for check in decay.checks:
+    checks = decay.checks + ([offset_check(decay, leak)] if leak is not None else [])
+    for check in checks:
         lines.append(f"  [{tr('verdict_' + check.verdict, lang)}] {check.message}")
     return lines
 
@@ -70,18 +78,42 @@ def options_from_args(args: argparse.Namespace) -> DecayOptions:
                         thoron_fraction=args.thoron_fraction)
 
 
+def breathing_inputs(series_list: list[Series]) -> tuple[Series | None, Series | None]:
+    """Druck (Stationsdruck bevorzugt) und Temperatur am Gefäß (keine DWD-Außentemperatur)."""
+    pressures = [series for series in series_list if series.quantity == "pressure"]
+    pressures.sort(key=lambda series: series.metadata.get("parameter") == "pressure_msl")
+    temperatures = [series for series in series_list if series.quantity == "temperature"
+                    and series.metadata.get("format") != "dwd"]
+    return (pressures[0] if pressures else None, temperatures[0] if temperatures else None)
+
+
+def breathing(series: Series, decay: DecayResult, pressure: Series | None,
+              temperature: Series | None) -> PumpingResult | None:
+    """Atem-Rate im Fitfenster, falls Druckwerte und Uhrzeit vorliegen."""
+    window = decay_window(series, decay.start_h, decay.end_h)
+    if pressure is None or window is None:
+        return None
+    try:
+        return pumping_rate(pressure, temperature, window)
+    except RadonlabError:
+        return None
+
+
 def run_decay(args: argparse.Namespace, series_list: list[Series]) -> None:
-    """Fit, Text und Plot je Messreihe."""
+    """Fit, Text und Plot je Radonreihe. Mitgeladener Luftdruck ergibt die Atem-Rate."""
     from radonlab.cli.patterns import emit
 
+    pressure, temperature = breathing_inputs(series_list)
+    series_list = [series for series in series_list if series.quantity == "radon"]
     for series in series_list:
         decay = fit_decay(series, options_from_args(args))
         ambient = None if args.ambient is None else float(convert(args.ambient, args.unit,
                                                                   BQ_M3))
         leak = leak_from_decay(decay, args.volume, args.wall, ambient, args.diffusion)
+        pumping = breathing(series, decay, pressure, temperature)
         print(f"{series.name}:")
-        print("\n".join("  " + line for line in describe_decay(decay, leak, args.unit,
-                                                               args.lang, args.wall)))
+        lines = describe_decay(decay, leak, args.unit, args.lang, args.wall, pumping)
+        print("\n".join("  " + line for line in lines))
         spec = decay_spec(series, decay, args.unit, args.lang, log=args.log)
         emit(spec, args, series.name if len(series_list) > 1 else None)
 

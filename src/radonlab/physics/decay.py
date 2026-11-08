@@ -60,6 +60,12 @@ Prüfungen
   Pb-212-Halbwertszeiten (53 h) wäre ein Rest auf unter 3 % abgeklungen und nicht mehr sichtbar.
 * **Halbwertszeit über 91,8 h:** physikalisch nur mit Nachlieferung möglich, etwa einer Quelle im
   Gefäß, oder mit falschem Offset.
+* **Zerfallsprodukte:** Nach einer schnellen Änderung der Konzentration brauchen die kurzlebigen
+  Folgeprodukte im Gerät (Po-218, Pb-214, Bi-214) etwa 3 h bis zum Gleichgewicht. Weichen die
+  Messwerte in den ersten 3 h des Fensters im Mittel deutlich vom Fit ab (mehr als drei
+  Standardabweichungen des Mittels), schwingen sie vermutlich noch ein; das Fenster sollte dann
+  später beginnen. Beginnt das Fenster mehr als 3 h nach dem letzten gesättigten Wert, ist das
+  Einschwingen vorbei und nicht mehr prüfbar, stört aber auch nicht.
 """
 
 from __future__ import annotations
@@ -84,6 +90,8 @@ MIN_POINTS = 8
 WINDOW_SHIFTS = (0.1, 0.2, 0.3)
 #: Ab dieser Zeit nach Messbeginn ist ein Thoron-Rest nicht mehr sichtbar (5 Halbwertszeiten).
 THORON_VISIBLE_H = 5 * PB212_HALF_LIFE_H
+#: Zeit, bis die kurzlebigen Folgeprodukte im Gerät eingeschwungen sind.
+PROGENY_H = 3.0
 
 
 @dataclass
@@ -173,7 +181,8 @@ class DecayResult:
                 + self.thoron_amplitude * np.exp(-PB212_LAMBDA * dt))
 
 
-def _sigma(values, step_h: float, sensitivity: float) -> np.ndarray:
+def model_sigma(values, step_h: float, sensitivity: float) -> np.ndarray:
+    """Zählstatistik als Fitgewicht; Werte unter 1 Bq/m³ zählen wie 1 Bq/m³."""
     return counting_sigma(np.maximum(values, 1.0), step_h, sensitivity)
 
 
@@ -232,13 +241,15 @@ def _fit_window(t, y, step_h, options: DecayOptions):
     for attempt in range(2):  # erst mit Messwerten, dann mit Modellwerten gewichten
         weights_from = y if attempt == 0 else model(dt, *params)
         params, covariance = curve_fit(
-            model, dt, y, p0=params, sigma=_sigma(weights_from, step_h, options.sensitivity),
-            absolute_sigma=False, bounds=bounds, max_nfev=20000,
+            model, dt, y, p0=params,
+            sigma=model_sigma(weights_from, step_h, options.sensitivity), absolute_sigma=False,
+            bounds=bounds, max_nfev=20000,
         )
     return params, covariance, model
 
 
-def _runs_z(residuals: np.ndarray) -> float:
+def runs_z(residuals: np.ndarray) -> float:
+    """Wald-Wolfowitz-Lauftest: z-Wert der Anzahl Vorzeichenwechsel."""
     signs = np.sign(residuals[residuals != 0])
     positive, negative = int((signs > 0).sum()), int((signs < 0).sum())
     if positive < 2 or negative < 2:
@@ -281,7 +292,7 @@ def fit_decay(series: Series, options: DecayOptions | None = None) -> DecayResul
             amplitude, rate, offset, thoron = model.unpack(params)
             if not auto_end or rate <= 0 or amplitude <= 0:
                 break
-            noise = float(_sigma(max(offset, 0.0), series.step_h, options.sensitivity))
+            noise = float(model_sigma(max(offset, 0.0), series.step_h, options.sensitivity))
             new_end = start + math.log(amplitude / (options.snr_end * noise)) / rate
             new_end = float(min(t[-1], max(new_end, start + MIN_POINTS * series.step_h)))
             if abs(new_end - end) < series.step_h:
@@ -297,7 +308,7 @@ def fit_decay(series: Series, options: DecayOptions | None = None) -> DecayResul
     sigma = dict(zip(names, errors, strict=True))
     dt = t - t[used][0]
     fitted = model(dt[used], *params)
-    weights = _sigma(fitted, series.step_h, options.sensitivity)
+    weights = model_sigma(fitted, series.step_h, options.sensitivity)
     residuals = (series.values[used] - fitted) / weights
     chi2_red = float((residuals ** 2).sum() / max(used.sum() - len(params), 1))
     if rate <= 0:
@@ -329,7 +340,7 @@ def fit_decay(series: Series, options: DecayOptions | None = None) -> DecayResul
         amplitude=float(amplitude), offset=float(offset),
         offset_sigma=float(sigma.get("B", 0.0)), offset_mode=str(options.offset),
         thoron_amplitude=float(thoron), thoron_sigma=float(sigma.get("a", 0.0)),
-        chi2_red=chi2_red, n_points=int(used.sum()), runs_z=_runs_z(residuals),
+        chi2_red=chi2_red, n_points=int(used.sum()), runs_z=runs_z(residuals),
         t=t, values=series.values, used=used, model=np.empty(0), residuals=residuals,
     )
     result.model = result.curve(t)
@@ -366,29 +377,72 @@ def _thoron_check(series: Series, result: DecayResult, options: DecayOptions) ->
     return Check("thoron", "ok", "Kein Hinweis auf einen Thoron-Anteil.")
 
 
-def _checks(series: Series, result: DecayResult, options: DecayOptions) -> list[Check]:
-    checks = []
-    z = result.runs_z
+def residual_check(z: float) -> Check:
+    """Lauftest auf die Vorzeichen der Abweichungen (gemeinsam für alle Fits)."""
     p = 2 * stats.norm.sf(abs(z))
     if p < 0.01:
-        checks.append(Check(
+        return Check(
             "residuals", "warning",
             f"Die Abweichungen vom Fit wechseln zu selten das Vorzeichen (Lauftest p = {p:.3f}). "
             "Das Modell beschreibt die Daten nicht vollständig, etwa wegen schwankender "
             "Dichtigkeit, Temperatur oder eines nicht konstanten Untergrunds.",
-        ))
-    else:
-        checks.append(Check("residuals", "ok", f"Abweichungen zufällig verteilt (p = {p:.2f})."))
+        )
+    return Check("residuals", "ok", f"Abweichungen zufällig verteilt (p = {p:.2f}).")
+
+
+def chi2_check(chi2_red: float) -> Check | None:
+    """Warnung, wenn die Streuung deutlich größer ist als die Zählstatistik."""
+    if chi2_red > 2:
+        return Check("chi2", "warning",
+                     f"χ²_red = {chi2_red:.1f}: Die Streuung ist größer als die Zählstatistik.")
+    return None
+
+
+def progeny_check(series: Series, used: np.ndarray, residuals: np.ndarray) -> Check:
+    """Schwingen die Folgeprodukte am Fensteranfang noch ein? Siehe Modulbeschreibung.
+
+    Args:
+        series: Messreihe.
+        used: Maske der Werte im Fit.
+        residuals: Normierte Abweichungen der Werte in ``used``, in derselben Reihenfolge.
+    """
+    t = series.elapsed_h
+    start = float(t[used][0])
+    saturated = np.flatnonzero(((series.flags & Flag.SATURATED) != 0) & (t < start))
+    if saturated.size and start - float(t[saturated[-1]]) > PROGENY_H:
+        return Check(
+            "progeny", "untestable",
+            f"Das Fenster beginnt {start - float(t[saturated[-1]]):.0f} h nach dem letzten "
+            "gesättigten Wert. Die Zerfallsprodukte im Gerät sind dann eingeschwungen: nicht "
+            "prüfbar, stört aber auch nicht.",
+        )
+    first = t[used] < start + PROGENY_H
+    count = int(first.sum())
+    if count < 2:
+        return Check("progeny", "untestable",
+                     "Zu wenige Werte in den ersten 3 h des Fensters für diese Prüfung.")
+    z = float(residuals[first].mean() * math.sqrt(count))
+    if abs(z) > 3:
+        return Check(
+            "progeny", "warning",
+            f"In den ersten {PROGENY_H:.0f} h des Fensters liegen die Werte im Mittel "
+            f"{'über' if z > 0 else 'unter'} dem Fit ({z:+.1f} σ). Vermutlich schwingen die "
+            "Zerfallsprodukte im Gerät noch ein; das Fenster etwas später beginnen lassen.",
+        )
+    return Check("progeny", "ok", "Kein Einschwingen der Zerfallsprodukte am Fensteranfang.")
+
+
+def _checks(series: Series, result: DecayResult, options: DecayOptions) -> list[Check]:
+    checks = [residual_check(result.runs_z)]
     if result.half_life_h - 2 * result.half_life_total_sigma > 91.76:
         checks.append(Check(
             "half_life", "warning",
             "Die scheinbare Halbwertszeit ist länger als die von Radon-222. Das geht nur mit "
             "Nachlieferung (Quelle im Gefäß) oder einem falschen Offset.",
         ))
-    if result.chi2_red > 2:
-        checks.append(Check(
-            "chi2", "warning",
-            f"χ²_red = {result.chi2_red:.1f}: Die Streuung ist größer als die Zählstatistik.",
-        ))
+    chi2 = chi2_check(result.chi2_red)
+    if chi2 is not None:
+        checks.append(chi2)
     checks.append(_thoron_check(series, result, options))
+    checks.append(progeny_check(series, result.used, result.residuals))
     return checks

@@ -2,7 +2,7 @@
 
 Arbeitstitel `radonlab`. Der Name `radoneye` ist schon durch das Bluetooth-Modul belegt.
 
-Stand: 2026-11-07. E0 bis E5 sind fertig, aus E6 der Abklingversuch mit Dichtigkeit. Als Nächstes folgen der Rest von E6 und E7.
+Stand: 2026-11-08. E0 bis E6 sind fertig. Als Nächstes folgt E7 (Live und Geräte).
 
 ## 1. Was die Sichtung ergeben hat
 
@@ -377,14 +377,30 @@ Zwischenspeicher, eigene CSV-Exporte wieder einlesbar.
 
 Dafür brauche ich deinen **Beispieldatensatz aus dem Archiv**, du lieferst ihn nach.
 
-### E6: Physik (teilweise vorgezogen)
+### E6: Physik (erledigt)
 
-Erledigt: Zerfallsfit mit automatischem und manuellem Fenster (auch per Maus), Offset frei, null
-oder fest, Thoron-Anteil keiner, unbekannt oder bekannt, Fensterunsicherheit, Residuen- und
-Thoron-Prüfung samt Prüfbarkeit, Dichtigkeit mit Leckrate, Leckfluss, A/L_eff und
-gleichwertigem Loch, Aufteilung des Offsets. Offen: Kalibrierkurve aus einer Leck-Reihe,
-Anstiegskurve mit Quelle im Gefäß, Raum-Analysen (BfS-Formeln 3, 10, 12, 13),
-Lüftungserkennung, Was-wäre-wenn, Druckkorrektur mit Sensordaten.
+Umgesetzt:
+- Zerfallsfit mit automatischem und manuellem Fenster (auch per Maus):
+  - Offset frei, null oder fest; Thoron-Anteil keiner, unbekannt oder bekannt.
+  - Fensterunsicherheit.
+- Dichtigkeit: Leckrate, Leckfluss, A/L_eff, gleichwertiges Loch, Aufteilung des Offsets.
+- Anstiegsfit (BfS-Formeln 5/6) für Raum und Gefäß mit Quelle, mit Thoron-Fällen und
+  Prüfungen.
+- Raum-Formeln 3, 7/8, 10, 12, 13 (Luftwechsel und Quellstärke als Zeitreihe, Quellstärke
+  ohne Fit, Gebäudemittel).
+- Lüftungserkennung mit Übernahme ins Tagebuch.
+- Was-wäre-wenn-Rechner (exakter periodischer Tagesverlauf, nötige Anzahl Lüftungen).
+- Kalibrierkurve aus einer Leck-Reihe.
+- Atmen des Gefäßes durch Luftdruck und Temperatur.
+- Prüfungen: Residuen, Thoron, Zerfallsprodukte, Halbwertszeit, Offset gegen Raumluft;
+  jeweils mit „nicht prüfbar“, wenn der Effekt nicht sichtbar wäre.
+
+Abweichungen vom Plan:
+- „Druckkorrektur“ ist umgesetzt als Abschätzung, wie viel des Lecks das Atmen erklärt. Eine
+  Korrektur der Messwerte selbst wäre ohne Kenntnis der Gerätephysik geraten.
+- Die Lüftungserkennung liefert aus Stundenwerten nur Untergrenzen für Luftaustausch und
+  Luftwechsel.
+- Die Unterdruck-Extrapolation (Blower-Door) bleibt wie geplant draußen.
 
 Box-Modell, Fit mit interaktivem Fenster, Stabilitätskurve, Modellvergleich, Leckanalyse,
 Kalibrierkurve, Raum-Analysen, Lüftungserkennung, Was-wäre-wenn, Luftwechsel als Zeitreihe

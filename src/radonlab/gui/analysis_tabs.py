@@ -31,7 +31,7 @@ from radonlab.analysis.fold import GROUPS, POSITIONS, FoldSpec, fold
 from radonlab.analysis.periods import FREQUENCIES, period_means
 from radonlab.analysis.spectrum import amplitude_spectrum
 from radonlab.cli.patterns import describe_fold
-from radonlab.cli.physics import describe_correlation, describe_decay
+from radonlab.cli.physics import breathing, describe_correlation, describe_decay
 from radonlab.core.durations import format_hours, parse_duration_h
 from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import tr
@@ -426,10 +426,55 @@ def _number(text: str) -> float | None:
         raise RadonlabError(f"Keine Zahl: {text!r}") from None
 
 
-class DecayTab(AnalysisTab):
+class WindowTab(AnalysisTab):
+    """Grundlage für Fits mit Fenster: Felder ``start``/``end``, Mausauswahl im oberen Plot."""
+
+    start: QLineEdit
+    end: QLineEdit
+    selector: SpanSelector | None = None
+
+    def reset_window(self) -> None:
+        """Fenster wieder automatisch bestimmen."""
+        self.start.clear()
+        self.end.clear()
+        self.mark_dirty()
+
+    def _show(self, result) -> None:
+        super()._show(result)
+        axes = self.figure.axes[0] if self.figure.axes else None
+        if axes is not None:
+            self.selector = SpanSelector(
+                axes, self._window_selected, "horizontal", useblit=True, minspan=2.0,
+                props={"alpha": 0.15, "facecolor": self.theme.series[0]},
+            )
+
+    def _window_selected(self, low: float, high: float) -> None:
+        """Übernimmt das mit der Maus aufgezogene Fenster."""
+        self.start.setText(f"{low:.0f}")
+        self.end.setText(f"{high:.0f}")
+        self.mark_dirty()
+
+
+def fill_series_combo(combo: QComboBox, entries: list[Entry], empty: str | None = None) -> None:
+    """Füllt eine Auswahl mit Reihen und behält die bisherige Wahl, falls noch vorhanden."""
+    chosen = combo.currentData()
+    combo.blockSignals(True)
+    combo.clear()
+    if empty is not None:
+        combo.addItem(empty, None)
+    for entry in entries:
+        combo.addItem(entry.name, entry.key)
+    position = combo.findData(chosen)
+    combo.setCurrentIndex(max(position, 0))
+    combo.blockSignals(False)
+
+
+class DecayTab(WindowTab):
     """Halbwertszeit und Dichtigkeit eines Abklingversuchs (ausgewählte Reihe).
 
     Das Fitfenster wird automatisch bestimmt oder mit der Maus im oberen Plot aufgezogen.
+    Mit einer Luftdruck-Reihe (und optional der Temperatur am Gefäß) zeigt der Text zusätzlich,
+    wie viel des Lecks das „Atmen“ erklären kann (:mod:`radonlab.physics.pumping`).
     """
 
     task_key = "decay"
@@ -463,12 +508,22 @@ class DecayTab(AnalysisTab):
         self.ambient = self.add_control("ambient", QLineEdit(), second_row=True)
         for edit in (self.volume, self.wall, self.ambient):
             edit.setMaximumWidth(70)
+        self.pressure = self.add_control("pressure_series", QComboBox(), second_row=True)
+        self.temperature = self.add_control("temperature_series", QComboBox(), second_row=True)
         self.hint = QLabel()
         self.controls_second.addWidget(self.hint)
         self.controls_second.addStretch(1)
         self.offset.currentIndexChanged.connect(self._enable)
         self.thoron.currentIndexChanged.connect(self._enable)
-        self.selector: SpanSelector | None = None
+        for signal in (self.workspace.entries_changed, self.workspace.entry_updated):
+            signal.connect(self._fill_sensors)
+
+    def _fill_sensors(self, *_args) -> None:
+        none = tr("none", self.settings.language)
+        for combo, kind in ((self.pressure, "pressure"), (self.temperature, "temperature")):
+            entries = [entry for entry in self.workspace.entries()
+                       if entry.series.quantity == kind and entry.series.anchor is not None]
+            fill_series_combo(combo, entries, none)
 
     def translate_controls(self, lang: str) -> None:
         _combo([("free", "offset_free"), ("zero", "offset_zero"), ("fixed", "offset_fixed")],
@@ -484,21 +539,21 @@ class DecayTab(AnalysisTab):
         self.ambient.setPlaceholderText(self.settings.unit)
         self.volume.setPlaceholderText("L")
         self.wall.setPlaceholderText("mm")
+        self.pressure.setToolTip(tr("pressure_tip", lang))
+        self.temperature.setToolTip(tr("temperature_tip", lang))
+        self._fill_sensors()
         self._enable()
 
     def _enable(self, *_args) -> None:
         self.offset_value.setEnabled(self.offset.currentData() == "fixed")
         self.thoron_fraction.setEnabled(self.thoron.currentData() == "known")
 
-    def reset_window(self) -> None:
-        """Fenster wieder automatisch bestimmen."""
-        self.start.clear()
-        self.end.clear()
-        self.mark_dirty()
-
     def prepare(self) -> Job:
         lang, unit = self.settings.language, self.settings.unit
         series = self.current().series
+        pressure, temperature = (None if combo.currentData() is None
+                                 else self.workspace.get(combo.currentData()).series
+                                 for combo in (self.pressure, self.temperature))
         offset: str | float = self.offset.currentData()
         if offset == "fixed":
             value = _number(self.offset_value.text())
@@ -518,25 +573,11 @@ class DecayTab(AnalysisTab):
         def job() -> tuple[AnySpec, str]:
             decay = fit_decay(series, options)
             leak = leak_from_decay(decay, volume, wall, ambient)
-            text = "\n".join(describe_decay(decay, leak, unit, lang, wall))
+            pumping = breathing(series, decay, pressure, temperature)
+            text = "\n".join(describe_decay(decay, leak, unit, lang, wall, pumping))
             return decay_spec(series, decay, unit, lang, log=log), text
 
         return job
-
-    def _show(self, result) -> None:
-        super()._show(result)
-        axes = self.figure.axes[0] if self.figure.axes else None
-        if axes is not None:
-            self.selector = SpanSelector(
-                axes, self._window_selected, "horizontal", useblit=True, minspan=2.0,
-                props={"alpha": 0.15, "facecolor": self.theme.series[0]},
-            )
-
-    def _window_selected(self, low: float, high: float) -> None:
-        """Übernimmt das mit der Maus aufgezogene Fenster."""
-        self.start.setText(f"{low:.0f}")
-        self.end.setText(f"{high:.0f}")
-        self.mark_dirty()
 
 
 class CorrelationTab(AnalysisTab):

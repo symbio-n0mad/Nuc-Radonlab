@@ -50,6 +50,11 @@ Daraus folgen der Reihe nach:
    stammt vom Gerät selbst (Untergrund) oder aus einer Quelle im Gefäß;
    :math:`E/V = \lambda_\text{eff}(B - B_L)`.
 
+**Prüfung des Offsets:** Ist :math:`C_a` angegeben, sollte der Rest :math:`B - B_L` ohne Quelle im
+Gefäß nahe null liegen (nur der Untergrund des Geräts). Ein deutlich positiver Rest spricht für
+Radon aus Wänden oder Dichtung, ein deutlich negativer für einen zu hoch angesetzten Raumluftwert
+(:func:`offset_check`).
+
 Die Unsicherheit der Leckrate ist die gesamte Unsicherheit von :math:`\lambda_\text{eff}`, also
 statistische und Fensterunsicherheit zusammen: :math:`\sigma_\lambda = \lambda\,\sigma_T / T`.
 """
@@ -60,7 +65,7 @@ import math
 from dataclasses import dataclass
 
 from radonlab.physics.constants import RN222_LAMBDA, RN_DIFFUSION_AIR
-from radonlab.physics.decay import DecayResult
+from radonlab.physics.decay import Check, DecayResult
 
 
 @dataclass
@@ -151,4 +156,31 @@ def leak_from_decay(
         offset_from_leak=from_leak,
         offset_rest=rest,
         source_per_volume=source,
+    )
+
+
+def offset_check(decay: DecayResult, leak: LeakResult) -> Check:
+    """Passt der Offset zum Leck und zur angegebenen Raumluft? Siehe Modulbeschreibung."""
+    if leak.offset_rest is None:
+        return Check("offset", "untestable",
+                     "Ohne Radonwert außerhalb des Gefäßes lässt sich der Offset nicht prüfen.")
+    if decay.offset_mode != "free":
+        return Check("offset", "untestable", "Der Offset ist fest vorgegeben.")
+    tolerance = 2 * max(decay.offset_sigma, 1.0)
+    rest = leak.offset_rest
+    if abs(rest) <= tolerance:
+        return Check("offset", "ok",
+                     f"Der Offset passt zu Leck und Raumluft (Rest {rest:.1f} ± {tolerance:.1f} "
+                     "Bq/m³).")
+    if rest > 0:
+        return Check(
+            "offset", "warning",
+            f"Der Offset ist um {rest:.1f} Bq/m³ größer, als das Leck liefern kann. Der Rest "
+            "stammt vom Untergrund des Geräts oder aus einer Quelle im Gefäß (Wände, Dichtung).",
+        )
+    return Check(
+        "offset", "warning",
+        f"Der Offset ist um {-rest:.1f} Bq/m³ kleiner, als das Leck allein liefern müsste. "
+        "Vermutlich ist der Radonwert außen zu hoch angesetzt oder war während des Versuchs "
+        "niedriger.",
     )

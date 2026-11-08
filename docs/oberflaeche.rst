@@ -34,7 +34,13 @@ die Darstellung: Name, Farbe, Linienstärke, Linienart.
    Wie die gleichnamigen Befehle der Kommandozeile.
 ``Halbwertszeit``
    Abklingversuch der ausgewählten Reihe mit Fit, Fenster per Maus und Dichtigkeit, siehe
-   :doc:`physik`.
+   :doc:`physik`. Mit einer Luftdruck-Reihe zeigt der Text auch das „Atmen“ des Gefäßes.
+``Anstieg``
+   Anstieg nach dem Lüften (Raum) oder mit Quelle im Gefäß: Luftwechsel bzw. Leckrate und
+   Quellstärke, siehe :doc:`raum` und :doc:`physik`.
+``Lüften``
+   Lüftungen erkennen und ins Tagebuch übernehmen; Luftwechsel oder Quellstärke als Zeitreihe,
+   auf Wunsch als neue Messreihe, siehe :doc:`raum`.
 ``Zusammenhang``
    Korrelation zweier Reihen mit Zeitversatz oder Matrix aller sichtbaren, siehe
    :doc:`sensoren`.
@@ -84,6 +90,10 @@ Gesättigte Abschnitte erscheinen als graue Fläche hinter der Kurve.
 
 Einstellungen
 -------------
+
+Im Menü **Werkzeuge**: Lüftungsrechner (Was wäre, wenn, dazu Quellstärke ohne Fit),
+Gebäudemittel mehrerer Räume und Kalibrierkurve aus einer Leck-Reihe (siehe :doc:`raum` und
+:doc:`physik`).
 
 Im Menü **Ansicht**: Einheit (Bq/m³ oder pCi/L), Farbschema (wie System, hell, dunkel), Sprache
 (Deutsch, Englisch) und die Grenzwertlinien. Die Einstellungen und die Fensteraufteilung bleiben

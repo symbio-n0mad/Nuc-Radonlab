@@ -97,6 +97,9 @@ def _draw_lines(spec: PlotSpec, axes, theme: Theme) -> None:
             marker="o" if line.markers else None,
             markersize=4 if np.size(x) < 200 else 2,
         )
+        if not spec.polar and (line.errors is not None or line.x_errors is not None):
+            axes.errorbar(x, y, yerr=line.errors, xerr=line.x_errors, fmt="none", ecolor=color,
+                          elinewidth=1.0, capsize=2, zorder=3)
 
 
 def _draw_bars(spec: PlotSpec, axes, theme: Theme) -> None:
