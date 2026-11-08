@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from radonlab.cli.patterns import unique_path
 from radonlab.core.durations import parse_duration_h
 from radonlab.core.errors import RadonlabError
 from radonlab.core.series import DEFAULT_TZ
@@ -85,7 +86,7 @@ async def _run(args: argparse.Namespace) -> None:
                 target.mkdir(parents=True, exist_ok=True)
                 serial = str(series.metadata.get("serial", ""))[-4:]
                 target = target / f"SN{serial}_{series.end_time.tz_convert(args.tz):%Y-%m-%d}.txt"
-            path = write_ftlab(series, target, args.tz)
+            path = write_ftlab(series, unique_path(target), args.tz)
             end = series.end_time.tz_convert(args.tz)
             print(f"{address}: {len(series)} Stundenwerte bis {end:%d.%m.%Y %H:%M} → {path}")
             for note in series.notes:

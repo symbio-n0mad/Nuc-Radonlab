@@ -8,6 +8,14 @@ version = "0.1.0"
 description = "Auswertung und Darstellung von RadonEYE-Messdaten"
 readme = "README.md"
 requires-python = ">=3.10"
+authors = [{ name = "doedu" }]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Natural Language :: German",
+]
 dependencies = [
     "numpy>=1.26",
     "pandas>=2.2",
@@ -19,6 +27,7 @@ dependencies = [
 [project.optional-dependencies]
 gui = ["PySide6>=6.6", "pyqtgraph>=0.13.7"]
 device = ["radoneye==3.0.0"]
+all = ["radonlab[gui,device]"]
 dev = ["pytest>=8", "pytest-qt>=4.4", "ruff>=0.6"]
 docs = ["sphinx>=7", "furo", "PySide6>=6.6", "pyqtgraph>=0.13.7"]
 
@@ -30,6 +39,13 @@ radonlab-gui = "radonlab.gui.app:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/radonlab"]
+
+# Legt die gebaute Doku (docs/_build/html) ins Wheel, siehe hatch_build.py.
+[tool.hatch.build.targets.wheel.hooks.custom]
+
+[tool.hatch.build.targets.sdist]
+# Eigene Messdaten und Fachartikel gehören nicht ins Quellpaket.
+exclude = ["Documents", "plotRDE", "docs/_build"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

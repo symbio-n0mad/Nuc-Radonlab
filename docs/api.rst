@@ -1,6 +1,12 @@
 Code-Referenz
 =============
 
+Alle Module mit ihren Docstrings. Der Überblick, wie sie zusammenspielen, steht unter
+:doc:`aufbau`. Ein Klick auf „[Quelle]“ zeigt den Code.
+
+Daten, Dateien und Auswertung
+-----------------------------
+
 .. automodule:: radonlab.core.series
    :members:
 
@@ -67,7 +73,25 @@ Code-Referenz
 .. automodule:: radonlab.plotting.mpl
    :members:
 
+.. automodule:: radonlab.core.i18n
+   :members:
+
+Kommandozeile
+-------------
+
+.. automodule:: radonlab.cli.main
+   :members:
+
 .. automodule:: radonlab.cli.report
+   :members:
+
+.. automodule:: radonlab.cli.patterns
+   :members:
+
+.. automodule:: radonlab.cli.physics
+   :members:
+
+.. automodule:: radonlab.shortcut
    :members:
 
 Physik
@@ -132,6 +156,24 @@ Geräte
 
 Oberfläche
 ----------
+
+.. automodule:: radonlab.gui.app
+   :members:
+
+.. automodule:: radonlab.gui.main_window
+   :members:
+
+.. automodule:: radonlab.gui.series_panel
+   :members:
+
+.. automodule:: radonlab.gui.stats_panel
+   :members:
+
+.. automodule:: radonlab.gui.dialogs
+   :members:
+
+.. automodule:: radonlab.gui.theme
+   :members:
 
 .. automodule:: radonlab.gui.workspace
    :members:

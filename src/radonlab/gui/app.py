@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import sys
 
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from radonlab.gui.main_window import MainWindow
 from radonlab.gui.settings import Settings
+from radonlab.shortcut import icon_path
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -16,6 +18,8 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication.instance() or QApplication(argv)
     app.setApplicationName("radonlab")
     app.setOrganizationName("radonlab")
+    app.setDesktopFileName("radonlab")
+    app.setWindowIcon(QIcon(str(icon_path("png"))))
     window = MainWindow(Settings())
     window.show()
     window.load_paths([arg for arg in argv[1:] if not arg.startswith("-")])

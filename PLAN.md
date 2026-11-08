@@ -2,7 +2,7 @@
 
 Arbeitstitel `radonlab`. Der Name `radoneye` ist schon durch das Bluetooth-Modul belegt.
 
-Stand: 2026-11-08. E0 bis E7 sind fertig (E7 mit Simulator getestet, am echten Gerät noch offen). Als Nächstes folgt E8 (Abschluss).
+Stand: 2026-11-08. E0 bis E8 sind fertig. Offen sind nur der Test am echten Gerät (E7, Prüfliste in Abschnitt 8) und ein Test unter Windows.
 
 ## 1. Was die Sichtung ergeben hat
 
@@ -440,9 +440,24 @@ Umgesetzt:
 
 Die Prüfliste für das echte Gerät steht in der Doku (Seite „Geräte und Live-Aufzeichnung“).
 
-### E8: Abschluss
-Doku komplett (Einstieg, Bedienung, Theorie, Rezepte, Code-Referenz), Installation unter
-Linux/Windows, optional fertige Pakete, Feinschliff.
+### E8: Abschluss (erledigt, Windows-Test offen)
+
+Umgesetzt:
+- Doku neu gegliedert in Einstieg, Bedienung, Auswertung und Theorie, Für Entwickler. Neu sind
+  die Seiten „Installation“ (Linux, Windows, Extras, Paket bauen, Aktualisieren) und „Rezepte“
+  (typische Fragen, an den Bürodaten nachgerechnet). „Aufbau des Codes“ ist neu geschrieben,
+  die Code-Referenz deckt alle Module ab.
+- Fertiges Paket: Das Wheel enthält die gebaute Doku (`hatch_build.py`), die Hilfe (F1) geht
+  damit auch ohne Projektordner. Extra `all` = Oberfläche + Bluetooth. Das Quellpaket enthält
+  keine eigenen Messdaten und Artikel. In einer frischen Umgebung installiert und geprüft.
+- `radonlab shortcut`: Eintrag im Startmenü (Linux `.desktop`, Windows-Verknüpfung über
+  PowerShell), dazu ein Programm-Icon.
+- Windows-Feinschliff: Die Kommandozeile stürzt bei alter Codepage nicht mehr an Zeichen wie
+  → ab; der DWD-Zwischenspeicher liegt unter `%LOCALAPPDATA%`.
+- `report` und `device history` überschreiben keine vorhandenen Dateien mehr.
+
+Nicht gemacht: Eine eigenständige Windows-.exe (PyInstaller) lässt sich nur unter Windows bauen
+und testen. Das Wheel deckt Windows mit einer Python-Installation ab.
 
 Die Oberfläche wächst in E4–E7 jeweils mit. E5, E6 und E7 hängen kaum voneinander ab, die
 Reihenfolge lässt sich nach Bedarf tauschen.
@@ -486,7 +501,8 @@ Meine Ergänzungen:
    damit wir genau die getestete festschreiben.
 
 Sonstige Risiken: Ausgesparte Achsenbereiche in pyqtgraph sind Eigenbau (E3). Für Windows bin
-ich auf deine Tests angewiesen. Die Raum-Ergebnisse bleiben Schätzwerte, wie das Paper betont.
+ich auf deine Tests angewiesen: Installation nach der Doku, `radonlab shortcut`, Oberfläche,
+Bluetooth. Die Raum-Ergebnisse bleiben Schätzwerte, wie das Paper betont.
 
 ## 9. Offene Punkte
 

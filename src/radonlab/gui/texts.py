@@ -38,12 +38,13 @@ TEXTS = {
     "act_docs": ("Dokumentation", "Documentation"),
     "docs_building": ("Dokumentation wird erstellt …", "Building documentation …"),
     "docs_missing": (
-        "Die Dokumentation ist nicht gebaut und Sphinx fehlt. Erstellen mit:\n"
-        ".venv/bin/pip install -e \".[docs]\"\n"
-        ".venv/bin/sphinx-build docs docs/_build/html",
-        "The documentation is not built and Sphinx is missing. Build it with:\n"
-        ".venv/bin/pip install -e \".[docs]\"\n"
-        ".venv/bin/sphinx-build docs docs/_build/html",
+        "Die Dokumentation liegt nicht bei und Sphinx fehlt, um sie zu bauen. Im Projektordner:\n"
+        "pip install -e \".[docs]\"\n"
+        "sphinx-build docs docs/_build/html",
+        "The documentation is not included and Sphinx is missing to build it. In the project "
+        "folder:\n"
+        "pip install -e \".[docs]\"\n"
+        "sphinx-build docs docs/_build/html",
     ),
     "tip_select": (
         "Zeigt einen verschiebbaren Bereich im Verlauf. Damit lassen sich Werte ausschließen, "

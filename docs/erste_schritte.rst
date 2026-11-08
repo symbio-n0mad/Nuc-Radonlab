@@ -1,19 +1,31 @@
 Erste Schritte
 ==============
 
-Installation
-------------
+Installiert ist radonlab nach :doc:`installation`. Die Beispiele gehen davon aus, dass die
+Befehle ``radonlab`` und ``radonlab-gui`` gefunden werden (Umgebung aktiv oder Ordner in
+``PATH``).
+
+Oberfläche
+----------
 
 .. code-block:: bash
 
-   python3 -m venv .venv
-   .venv/bin/pip install -e ".[dev,docs]"
+   radonlab-gui
+   radonlab-gui messwerte_buero.txt
 
-Unter Windows lautet der Pfad ``.venv\Scripts\pip``. Die folgenden Beispiele gehen davon aus,
-dass die Umgebung aktiv ist.
+oder über den Eintrag im Startmenü. Messdateien lassen sich auf das Fenster ziehen. Links stehen
+die Messreihen, in der Mitte die Reiter mit Verlauf und Auswertungen, rechts die Kennzahlen.
+Eine Arbeitssitzung mit allen Einstellungen, Markierungen und Notizen speichert Datei →
+Sitzung speichern. Alles Weitere: :doc:`oberflaeche`, Antworten auf typische Fragen:
+:doc:`rezepte`.
+
+Kommandozeile
+-------------
+
+Jeder Befehl hat eine Hilfe, etwa ``radonlab plot --help``. Ohne ``-o`` öffnen Plots ein Fenster.
 
 Kennzahlen ausgeben
--------------------
+~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: bash
 
@@ -26,7 +38,7 @@ Mehrere Dateien erscheinen als Spalten nebeneinander. Das eignet sich zum Vergle
 fehlerhafte Datei wird gemeldet, die übrigen werden trotzdem ausgewertet.
 
 Plotten
--------
+~~~~~~~
 
 .. code-block:: bash
 
@@ -39,7 +51,7 @@ Ohne ``-o`` öffnet sich ein Fenster. Die Ausgabedatei wird nie überschrieben: 
 bekommt die neue eine Nummer. Das Format folgt aus der Dateiendung.
 
 Zeitliche Muster
-----------------
+~~~~~~~~~~~~~~~~
 
 .. code-block:: bash
 
@@ -51,7 +63,7 @@ Zeitliche Muster
 Mehr dazu unter :doc:`muster`.
 
 Halbwertszeit
--------------
+~~~~~~~~~~~~~
 
 .. code-block:: bash
 
@@ -60,7 +72,7 @@ Halbwertszeit
 Mehr dazu unter :doc:`physik`.
 
 Zeitachse angeben
------------------
+~~~~~~~~~~~~~~~~~
 
 .. code-block:: bash
 

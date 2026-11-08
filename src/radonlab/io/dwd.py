@@ -15,7 +15,7 @@ Ablauf
 3. **Lesen:** Spalte ``MESS_DATUM`` ist die Stunde in UTC (``JJJJMMTTHH``), ``-999`` steht für
    fehlende Werte. Die Werte sind Momentaufnahmen zur vollen Stunde.
 
-Downloads werden im Zwischenspeicher abgelegt (Standard ``~/.cache/radonlab/dwd``); „recent“-
+Downloads werden im Zwischenspeicher abgelegt (siehe :func:`default_cache`); „recent“-
 Dateien werden nach einem Tag erneuert.
 
 Messgrößen
@@ -66,7 +66,9 @@ from __future__ import annotations
 
 import io
 import math
+import os
 import re
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -125,7 +127,12 @@ class Station:
 
 
 def default_cache() -> Path:
-    return Path.home() / ".cache" / "radonlab" / "dwd"
+    """Zwischenspeicher: ``%LOCALAPPDATA%\\radonlab\\dwd`` unter Windows, sonst
+    ``$XDG_CACHE_HOME/radonlab/dwd`` (Standard ``~/.cache/radonlab/dwd``)."""
+    if sys.platform == "win32" and os.environ.get("LOCALAPPDATA"):
+        return Path(os.environ["LOCALAPPDATA"]) / "radonlab" / "dwd"
+    base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(base) / "radonlab" / "dwd"
 
 
 def http_fetch(url: str) -> bytes:

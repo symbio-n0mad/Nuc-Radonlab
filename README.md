@@ -4,12 +4,23 @@ Auswertung und Darstellung von RadonEYE-Messdaten. Der Projektplan steht in [PLA
 
 ## Installation
 
+Für die Nutzung, aus einem fertigen Wheel (Linux; Windows siehe Doku, Kapitel „Installation“):
+
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -e ".[gui,dev,docs]"
+python3 -m venv ~/radonlab-env
+~/radonlab-env/bin/pip install "radonlab-0.1.0-py3-none-any.whl[all]"
+~/radonlab-env/bin/radonlab shortcut      # Eintrag im Startmenü
 ```
 
-Unter Windows heißt der Pfad `.venv\Scripts\pip`.
+Für die Arbeit am Code:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e ".[all,dev,docs]"
+```
+
+Unter Windows heißt der Pfad `.venv\Scripts\pip`. Extras: `gui` (Oberfläche), `device`
+(Bluetooth), `all` (beides), `docs`, `dev`.
 
 ## Oberfläche
 
@@ -32,7 +43,9 @@ Dateien lassen sich auf das Fenster ziehen. Bedienung: siehe Doku, Kapitel „Ob
 
 Weitere Befehle: `spectrum` (Periodogramm), `decompose` (Trend, periodischer Anteil, Rest),
 `decay` (Halbwertszeit und Dichtigkeit aus einem Abklingversuch), `correlate` (Zusammenhang
-mit Zeitversatz) und `report` (Bericht als HTML oder PDF). Alle Befehle nehmen auch gespeicherte
+mit Zeitversatz), `buildup`, `ventilation`, `airchange`, `building`, `whatif`, `source`
+(Raum: Quellstärke, Luftwechsel, Lüften), `calibrate` (Kalibrierkurve), `device` (Geräte über
+Bluetooth oder Simulator, Live-Aufzeichnung) und `report` (Bericht als HTML oder PDF). Alle Befehle nehmen auch gespeicherte
 Sitzungen (`.rdeproj`) und Sensortabellen (`--profile` oder `--interval`) als Eingabe;
 `--dwd STATION` lädt Wetterdaten des DWD dazu.
 
@@ -45,6 +58,15 @@ xdg-open docs/_build/html/index.html
 
 In der Oberfläche: Hilfe → Dokumentation (F1).
 `radonlab BEFEHL --help` zeigt alle Optionen.
+
+## Paket bauen
+
+```bash
+.venv/bin/sphinx-build -W docs docs/_build/html
+.venv/bin/pip wheel --no-deps -w dist .
+```
+
+Das Wheel in `dist/` enthält die Doku, damit die Hilfe auch ohne Projektordner geht.
 
 ## Entwicklung
 

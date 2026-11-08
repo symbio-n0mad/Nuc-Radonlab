@@ -105,8 +105,9 @@ beim nächsten Start erhalten.
 Dokumentation
 -------------
 
-**Hilfe → Dokumentation** (F1) öffnet diese Doku im Browser. Ist sie noch nicht gebaut, baut die
-Oberfläche sie zuerst; dafür muss Sphinx installiert sein (``pip install -e ".[docs]"``).
+**Hilfe → Dokumentation** (F1) öffnet diese Doku im Browser. Ein installiertes Paket bringt sie
+fertig mit. Im Projektordner baut die Oberfläche sie beim ersten Aufruf; dafür muss Sphinx
+installiert sein (``pip install -e ".[docs]"``).
 
 Export
 ------

@@ -92,8 +92,16 @@ _FILE_FILTER = "Messdaten (*.txt *.TXT *.csv *.json);;Alle Dateien (*)"
 
 
 def docs_index() -> Path:
-    """Startseite der gebauten Dokumentation im Projektordner."""
-    return Path(radonlab.__file__).resolve().parents[2] / "docs" / "_build" / "html" / "index.html"
+    """Startseite der Dokumentation.
+
+    Ein installiertes Paket bringt sie fertig mit (``radonlab/_docs``, siehe ``hatch_build.py``).
+    Sonst gilt der Projektordner (``docs/_build/html``), wo sie bei Bedarf gebaut wird.
+    """
+    package = Path(radonlab.__file__).resolve().parent
+    bundled = package / "_docs" / "index.html"
+    if bundled.exists():
+        return bundled
+    return package.parents[1] / "docs" / "_build" / "html" / "index.html"
 
 
 def default_autosave_path() -> Path:

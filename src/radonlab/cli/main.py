@@ -6,7 +6,7 @@ Zyklusverlauf), ``means`` (Mittel je Zeitraum), ``heatmap``, ``spectrum`` (Perio
 (Zusammenhänge), ``buildup`` (Anstieg), ``ventilation`` (Lüftungen), ``airchange``
 (Luftwechsel als Zeitreihe), ``building`` (Gebäudemittel), ``whatif`` (Lüftungsrechner),
 ``source`` (Quellstärke ohne Fit), ``calibrate`` (Kalibrierkurve), ``device`` (Geräte und
-Live-Aufzeichnung) und ``report`` (Bericht).
+Live-Aufzeichnung), ``report`` (Bericht) und ``shortcut`` (Eintrag im Startmenü).
 ``radonlab BEFEHL --help`` zeigt alle Optionen.
 
 Als Eingabe gehen Messdateien und gespeicherte Sitzungen (``.rdeproj``). Aus einer Sitzung kommen
@@ -29,7 +29,7 @@ from radonlab.analysis.periods import FREQUENCIES
 from radonlab.analysis.saturation import DEFAULT_MIN_RUN, mark_saturation
 from radonlab.analysis.stats import summarize
 from radonlab.cli.device import add_command as add_device_command
-from radonlab.cli.patterns import HANDLERS, emit
+from radonlab.cli.patterns import HANDLERS, emit, unique_path
 from radonlab.cli.physics import describe_correlation, run_decay
 from radonlab.cli.report import format_table
 from radonlab.cli.room import HANDLERS as ROOM_HANDLERS
@@ -249,6 +249,8 @@ def _build_parser() -> argparse.ArgumentParser:
 
     add_commands(commands, common, output)
     add_device_command(commands)
+    shortcut = commands.add_parser("shortcut", help="Eintrag im Startmenü für die Oberfläche")
+    shortcut.add_argument("--remove", action="store_true", help="Eintrag wieder entfernen")
 
     report = commands.add_parser("report", parents=[common],
                                  help="Bericht als HTML oder PDF schreiben")
@@ -425,11 +427,41 @@ def _run_report(args: argparse.Namespace, series_list: list[Series]) -> None:
     report = ReportInput(series_list, args.title, notes, comments, extras.events,
                          extras.annotations, extras.gaps, args.unit, args.tz, args.lang,
                          args.thresholds, colors)
-    print(write_report(report, args.output))
+    target = args.output
+    if target.suffix.lower() not in (".pdf", ".html", ".htm"):
+        target = target.with_suffix(".html")
+    print(write_report(report, unique_path(target)))
+
+
+def _run_shortcut(args: argparse.Namespace) -> None:
+    from radonlab import shortcut
+
+    if args.remove:
+        path = shortcut.remove()
+        print(f"Entfernt: {path}" if path else "Es gab keinen Eintrag.")
+    else:
+        print(f"Angelegt: {shortcut.install()}")
+
+
+def safe_console(streams=None) -> None:
+    """Verhindert Abstürze an Zeichen wie → oder ³, die die Konsole nicht darstellen kann.
+
+    Unter Windows schreibt Python in umgeleitete Ausgaben (Datei, Pipe) mit der alten Codepage,
+    etwa cp1252. Solche Zeichen werden dann durch ``?`` ersetzt statt einen Fehler auszulösen.
+    """
+    for stream in streams or (sys.stdout, sys.stderr):
+        try:
+            "→τλ³µ".encode(stream.encoding or "ascii")
+        except (UnicodeEncodeError, LookupError):
+            reconfigure = getattr(stream, "reconfigure", None)
+            if reconfigure is not None:
+                reconfigure(errors="replace")
 
 
 def main(argv: list[str] | None = None) -> int:
     """Einstiegspunkt. Gibt den Exit-Code zurück: 0 ist Erfolg, 1 ein Fehler."""
+    safe_console()
+    STANDALONE.setdefault("shortcut", _run_shortcut)
     args = _build_parser().parse_args(argv)
     if args.command in STANDALONE or args.command == "device":
         return run_standalone(args)
