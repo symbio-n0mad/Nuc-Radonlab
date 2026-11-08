@@ -187,6 +187,10 @@ class Workspace(QObject):
             setattr(entry, name, value)
         self.entry_updated.emit(key)
 
+    def replace_series(self, key: int, series: Series) -> None:
+        """Ersetzt die Messreihe eines Eintrags, etwa wenn eine Aufzeichnung wächst."""
+        self._update(key, series)
+
     def set_anchor(self, key: int, anchor: TimeAnchor | None, stamp_at: str) -> None:
         """Setzt Start oder Ende einer Reihe."""
         self._update(key, self._entries[key].series.with_anchor(anchor, stamp_at))

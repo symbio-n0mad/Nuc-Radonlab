@@ -5,7 +5,8 @@ Zyklusverlauf), ``means`` (Mittel je Zeitraum), ``heatmap``, ``spectrum`` (Perio
 ``decompose`` (Zerlegung), ``decay`` (Halbwertszeit und Dichtigkeit), ``correlate``
 (Zusammenhänge), ``buildup`` (Anstieg), ``ventilation`` (Lüftungen), ``airchange``
 (Luftwechsel als Zeitreihe), ``building`` (Gebäudemittel), ``whatif`` (Lüftungsrechner),
-``source`` (Quellstärke ohne Fit), ``calibrate`` (Kalibrierkurve) und ``report`` (Bericht).
+``source`` (Quellstärke ohne Fit), ``calibrate`` (Kalibrierkurve), ``device`` (Geräte und
+Live-Aufzeichnung) und ``report`` (Bericht).
 ``radonlab BEFEHL --help`` zeigt alle Optionen.
 
 Als Eingabe gehen Messdateien und gespeicherte Sitzungen (``.rdeproj``). Aus einer Sitzung kommen
@@ -27,6 +28,7 @@ from radonlab.analysis.fold import DEFAULT_PERMUTATIONS, GROUPS, POSITIONS
 from radonlab.analysis.periods import FREQUENCIES
 from radonlab.analysis.saturation import DEFAULT_MIN_RUN, mark_saturation
 from radonlab.analysis.stats import summarize
+from radonlab.cli.device import add_command as add_device_command
 from radonlab.cli.patterns import HANDLERS, emit
 from radonlab.cli.physics import describe_correlation, run_decay
 from radonlab.cli.report import format_table
@@ -246,6 +248,7 @@ def _build_parser() -> argparse.ArgumentParser:
                              help="Gemeinsames Raster (Standard: gröbster Messabstand)")
 
     add_commands(commands, common, output)
+    add_device_command(commands)
 
     report = commands.add_parser("report", parents=[common],
                                  help="Bericht als HTML oder PDF schreiben")
@@ -428,7 +431,7 @@ def _run_report(args: argparse.Namespace, series_list: list[Series]) -> None:
 def main(argv: list[str] | None = None) -> int:
     """Einstiegspunkt. Gibt den Exit-Code zurück: 0 ist Erfolg, 1 ein Fehler."""
     args = _build_parser().parse_args(argv)
-    if args.command in STANDALONE:
+    if args.command in STANDALONE or args.command == "device":
         return run_standalone(args)
     try:
         series_list, failed = _load_all(args)

@@ -554,6 +554,9 @@ STANDALONE: dict[str, Callable[[argparse.Namespace], None]] = {
 
 def run_standalone(args: argparse.Namespace) -> int:
     """Führt einen Befehl ohne Messdateien aus; Rückgabe wie :func:`radonlab.cli.main.main`."""
+    from radonlab.cli.device import run as run_device
+
+    STANDALONE.setdefault("device", run_device)
     try:
         STANDALONE[args.command](args)
     except RadonlabError as error:

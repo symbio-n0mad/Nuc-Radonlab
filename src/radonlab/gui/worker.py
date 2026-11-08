@@ -2,7 +2,9 @@
 
 :class:`TaskRunner` führt eine Funktion in einem Hintergrund-Thread aus und meldet das Ergebnis
 im Hauptthread. Wird für denselben Schlüssel eine neue Aufgabe gestartet, verfällt das Ergebnis
-der alten: So zeigt eine Ansicht nie veraltete Zahlen.
+der alten: So zeigt eine Ansicht nie veraltete Zahlen. Eine Aufgabe, die beim Start schon
+veraltet ist, wird gar nicht erst gerechnet; das hält den Thread-Pool frei, wenn sich Daten
+schnell ändern (etwa bei einer Live-Aufzeichnung) oder ein Fenster geschlossen wurde.
 """
 
 from __future__ import annotations
@@ -19,11 +21,15 @@ class _Signals(QObject):
 
 
 class _Task(QRunnable):
-    def __init__(self, key: str, generation: int, function: Callable, signals: _Signals) -> None:
+    def __init__(self, key: str, generation: int, function: Callable, signals: _Signals,
+                 current: Callable[[str, int], bool]) -> None:
         super().__init__()
         self.key, self.generation, self.function, self.signals = key, generation, function, signals
+        self.current = current
 
     def run(self) -> None:
+        if not self.current(self.key, self.generation):
+            return
         try:
             result, error = self.function(), ""
         except RadonlabError as exc:
@@ -46,13 +52,21 @@ class TaskRunner(QObject):
         self._signals.finished.connect(self._finished)
         self._generation: dict[str, int] = {}
         self._callbacks: dict[str, tuple[Callable, Callable]] = {}
+        self._cancelled = False
 
     def submit(self, key: str, function: Callable, on_done: Callable,
                on_error: Callable[[str], None]) -> None:
         generation = self._generation.get(key, 0) + 1
         self._generation[key] = generation
         self._callbacks[key] = (on_done, on_error)
-        self._pool.start(_Task(key, generation, function, self._signals))
+        self._pool.start(_Task(key, generation, function, self._signals, self._is_current))
+
+    def _is_current(self, key: str, generation: int) -> bool:
+        return not self._cancelled and self._generation.get(key) == generation
+
+    def cancel_all(self) -> None:
+        """Verwirft alle wartenden Aufgaben, etwa beim Schließen des Fensters."""
+        self._cancelled = True
 
     def busy(self) -> bool:
         """Wahr, solange noch Aufgaben laufen."""

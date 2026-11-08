@@ -58,6 +58,7 @@ from radonlab.gui.analysis_tabs import (
     ProfileTab,
     SpectrumTab,
 )
+from radonlab.gui.devices import DevicePanel
 from radonlab.gui.dialogs import AnchorDialog, StyleDialog
 from radonlab.gui.diary import DiaryPanel, EventDialog, NotesPanel
 from radonlab.gui.importer import ImportWizard, matching_profile, profiles_dir
@@ -116,7 +117,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self, settings: Settings, autosave_path: Path | None = None,
                  ask_user: bool = True, profiles_folder: Path | None = None,
-                 dwd_client: DwdClient | None = None) -> None:
+                 dwd_client: DwdClient | None = None, device_backend=None) -> None:
         super().__init__()
         self.settings = settings
         self.workspace = Workspace()
@@ -174,6 +175,11 @@ class MainWindow(QMainWindow):
                                      Qt.DockWidgetArea.RightDockWidgetArea)
         self.diary_dock = self._dock("diary", self.diary_panel,
                                      Qt.DockWidgetArea.RightDockWidgetArea)
+        self.device_panel = DevicePanel(self.workspace, settings, device_backend)
+        self.devices_dock = self._dock("devices", self.device_panel,
+                                       Qt.DockWidgetArea.LeftDockWidgetArea)
+        self.tabifyDockWidget(self.series_dock, self.devices_dock)
+        self.series_dock.raise_()
         self.tabifyDockWidget(self.stats_dock, self.notes_dock)
         self.tabifyDockWidget(self.notes_dock, self.diary_dock)
         self.stats_dock.raise_()
@@ -318,8 +324,8 @@ class MainWindow(QMainWindow):
         self.menu_view.addAction(self.act_thresholds)
         self.menu_view.addSeparator()
         self.menu_view.addActions([dock.toggleViewAction() for dock in
-                                   (self.series_dock, self.stats_dock, self.notes_dock,
-                                    self.diary_dock)])
+                                   (self.series_dock, self.devices_dock, self.stats_dock,
+                                    self.notes_dock, self.diary_dock)])
         self.menu_help = bar.addMenu("")
         self.menu_help.addActions([self.act_docs, self.act_about])
 
@@ -388,6 +394,8 @@ class MainWindow(QMainWindow):
         self.stats_dock.setWindowTitle(tr("dock_stats", lang))
         self.notes_dock.setWindowTitle(tr("dock_notes", lang))
         self.diary_dock.setWindowTitle(tr("dock_diary", lang))
+        self.devices_dock.setWindowTitle(tr("dock_devices", lang))
+        self.device_panel.retranslate()
         self.notes_panel.retranslate()
         self.diary_panel.retranslate()
         self.plot_view.retranslate()
@@ -973,6 +981,8 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         self._autosave_timer.stop()
+        self.runner.cancel_all()
+        self.device_panel.shutdown()
         self.autosave_path.unlink(missing_ok=True)
         self.settings.set("clean_exit", "1")
         store = self.settings.store()

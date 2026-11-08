@@ -20,6 +20,7 @@ im Programmieren hast. Jede Formel steht unter :doc:`kennzahlen`, jeweils mit Li
    raum
    sitzungen
    sensoren
+   geraete
    oberflaeche
    aufbau
    api

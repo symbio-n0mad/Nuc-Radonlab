@@ -18,6 +18,8 @@ DEFAULTS = {
     "tz": DEFAULT_TZ,
     "last_dir": "",
     "clean_exit": "1",
+    "device_simulate": "0",
+    "log_dir": "",
 }
 
 

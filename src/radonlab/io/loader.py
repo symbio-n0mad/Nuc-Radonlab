@@ -12,6 +12,7 @@ import pandas as pd
 from radonlab.core.errors import FormatError, RadonlabError
 from radonlab.core.series import DEFAULT_TZ, Flag, Series, TimeAnchor
 from radonlab.core.units import BQ_M3, convert
+from radonlab.device.logger import is_live_log, read_live_log
 from radonlab.io.ftlab import parse_ftlab
 from radonlab.io.module_dump import parse_module_dump
 from radonlab.io.table import ImportProfile, read_table
@@ -45,7 +46,9 @@ def load(path: str | Path, tz: str = DEFAULT_TZ) -> Series:
     """
     path = Path(path)
     text = read_text(path)
-    if _MODULE_HINT.search(text):
+    if is_live_log(text):
+        series = read_live_log(text, path.stem)[0]
+    elif _MODULE_HINT.search(text):
         series = parse_module_dump(text, path.stem)
     elif _FTLAB_HINT.search(text):
         series = parse_ftlab(text, path.stem, tz)
@@ -90,7 +93,8 @@ def looks_like_table(path: str | Path) -> bool:
         text = read_text(Path(path))
     except RadonlabError:
         return False
-    if _MODULE_HINT.search(text) or _FTLAB_HINT.search(text) or _EXPORT_HEADER.search(text):
+    if (_MODULE_HINT.search(text) or _FTLAB_HINT.search(text) or _EXPORT_HEADER.search(text)
+            or is_live_log(text)):
         return False
     lines = [line for line in text.splitlines()[:20] if line.strip()]
     return len(lines) >= 2 and sum(any(ch.isdigit() for ch in line) for line in lines) >= 2
@@ -109,6 +113,11 @@ def load_many(path: str | Path, tz: str = DEFAULT_TZ,
     """
     path = Path(path)
     text = read_text(path)
+    if is_live_log(text):
+        result = read_live_log(text, path.stem)
+        for series in result:
+            series.source = path
+        return result
     if _EXPORT_HEADER.search(text):
         series = _parse_export(text, path.stem)
         series.source = path

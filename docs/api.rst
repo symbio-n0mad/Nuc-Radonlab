@@ -106,6 +106,30 @@ Physik
 .. automodule:: radonlab.cli.room
    :members:
 
+Geräte
+------
+
+.. automodule:: radonlab.device
+   :members:
+
+.. automodule:: radonlab.device.base
+   :members:
+
+.. automodule:: radonlab.device.bluetooth
+   :members:
+
+.. automodule:: radonlab.device.simulator
+   :members:
+
+.. automodule:: radonlab.device.service
+   :members:
+
+.. automodule:: radonlab.device.logger
+   :members:
+
+.. automodule:: radonlab.cli.device
+   :members:
+
 Oberfläche
 ----------
 
@@ -143,4 +167,7 @@ Oberfläche
    :members:
 
 .. automodule:: radonlab.gui.tools
+   :members:
+
+.. automodule:: radonlab.gui.devices
    :members:

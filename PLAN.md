@@ -2,7 +2,7 @@
 
 Arbeitstitel `radonlab`. Der Name `radoneye` ist schon durch das Bluetooth-Modul belegt.
 
-Stand: 2026-11-08. E0 bis E6 sind fertig. Als Nächstes folgt E7 (Live und Geräte).
+Stand: 2026-11-08. E0 bis E7 sind fertig (E7 mit Simulator getestet, am echten Gerät noch offen). Als Nächstes folgt E8 (Abschluss).
 
 ## 1. Was die Sichtung ergeben hat
 
@@ -424,11 +424,21 @@ mit dem Kurvenverlauf und meldet „passt“, „passt nicht“ oder „nicht pr
 **Fertig, wenn** die Fits synthetische Daten mit bekannten Parametern wiederfinden, die Prüfung
 eingebaute Thoron-Anteile erkennt und die Fass-Ergebnisse aus Abschnitt 1 reproduziert werden.
 
-### E7: Live und Geräte
-Geräteschicht mit **Simulator** (damit alles ohne Bluetooth testbar ist), Scan, Status, Historie,
-Alarm, Einheit, Piepton, mehrere Geräte, Dauer-Logger mit 10-Minuten-Werten, Live-Plot, CLI.
-**Fertig, wenn** alles mit dem Simulator läuft. Am echten Gerät testest du dann selbst
-(Prüfliste siehe unten).
+### E7: Live und Geräte (erledigt, Test am Gerät offen)
+
+Umgesetzt:
+- Geräteschicht `radonlab.device` mit zwei Anbindungen gleicher Schnittstelle: Bluetooth über
+  `radoneye` 3.0.0 (optionales Extra `radonlab[device]`) und ein Simulator mit
+  Poisson-Impulsen, Laufzeit, Historie, Sättigung, Einheit und Alarm, im Zeitraffer.
+- Historie mit Zeitanker „Ende = Auslesezeit − angefangene Stunde der Laufzeit“, Hinweis bei
+  unpassender Anzahl, Speichern im FTLAB-Format.
+- Dauer-Logger: kurze Verbindung alle 2 min, jeder neue 10-Minuten-Wert eine CSV-Zeile,
+  Fortsetzen, Lücken bei Fehlern, Neustart-Erkennung. Die Datei öffnet sich als Gerätewert und
+  als Konzentration aus Impulsen.
+- CLI `radonlab device scan|status|history|beep|unit|alarm|log`, `--simulate`.
+- Oberfläche: Andockfenster „Geräte“ mit Live-Plot, mehrere Aufzeichnungen gleichzeitig.
+
+Die Prüfliste für das echte Gerät steht in der Doku (Seite „Geräte und Live-Aufzeichnung“).
 
 ### E8: Abschluss
 Doku komplett (Einstieg, Bedienung, Theorie, Rezepte, Code-Referenz), Installation unter

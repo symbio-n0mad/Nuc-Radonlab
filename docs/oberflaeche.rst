@@ -47,6 +47,9 @@ die Darstellung: Name, Farbe, Linienstärke, Linienart.
 ``Vergleich``
    Die Kennzahlen aller sichtbaren Reihen nebeneinander.
 
+**Links daneben: Geräte.** Geräte suchen, Status und Historie lesen, einstellen und live
+aufzeichnen, auch mit dem Simulator (siehe :doc:`geraete`).
+
 **Rechts: Kennzahlen** der ausgewählten Reihe, außerdem als Reiter **Notizen** und **Tagebuch**
 (siehe :doc:`sitzungen`). Die Kennzahlen werden im Hintergrund berechnet, das dauert pro Reihe
 etwa eine Sekunde.
