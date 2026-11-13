@@ -35,6 +35,7 @@ from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import tr
 from radonlab.core.quantities import Quantity, quantities, quantity, register_quantity
 from radonlab.core.series import Series, TimeAnchor, localize
+from radonlab.gui.screen import fit_resize
 from radonlab.io.table import (
     ImportProfile,
     detect_profile,
@@ -82,7 +83,7 @@ class ImportWizard(QDialog):
         self.profile = detect_profile(self.text)
         self.series: list[Series] = []
         self.setWindowTitle(tr("import_title", lang, name=self.path.name))
-        self.resize(900, 700)
+        fit_resize(self, 900, 700)
 
         preview = QPlainTextEdit("\n".join(self.text.splitlines()[:12]))
         preview.setReadOnly(True)

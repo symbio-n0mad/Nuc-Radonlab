@@ -423,3 +423,28 @@ def test_weather_dialog_with_fake_server(qtbot, settings, tmp_path, monkeypatch)
                            localize("2025-01-01 05:00"))
     window._weather_loaded(series)
     assert window.workspace.entries()[0].name == "DWD Freiburg Temperatur"
+
+
+def test_window_fits_small_screens(window, qtbot):
+    """Die Bedienleisten brechen um; das Fenster passt auch auf kleine Bildschirme."""
+    for index in range(window.tabs.count()):
+        window.tabs.setCurrentIndex(index)
+        hint = window.minimumSizeHint()
+        assert hint.width() <= 1000, window.tabs.tabText(index)
+        assert hint.height() <= 600, window.tabs.tabText(index)
+    window.resize(980, 600)
+    qtbot.waitUntil(lambda: window.width() == 980)
+
+
+def test_no_stale_dock_tab_bars(window, qtbot):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QTabBar
+
+    direct = Qt.FindChildOption.FindDirectChildrenOnly
+
+    def visible_groups():
+        return [frozenset(bar.tabText(i) for i in range(bar.count()))
+                for bar in window.findChildren(QTabBar, options=direct) if bar.isVisible()]
+
+    qtbot.waitUntil(lambda: len(visible_groups()) == 2)
+    assert sorted(len(group) for group in visible_groups()) == [2, 3]

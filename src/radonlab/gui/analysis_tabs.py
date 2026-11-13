@@ -16,10 +16,12 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QHBoxLayout,
+    QFrame,
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
+    QSplitter,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -36,6 +38,7 @@ from radonlab.core.durations import format_hours, parse_duration_h
 from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import tr
 from radonlab.core.units import BQ_M3, convert
+from radonlab.gui.flow_layout import FlowLayout, labeled
 from radonlab.gui.settings import Settings
 from radonlab.gui.worker import TaskRunner
 from radonlab.gui.workspace import Entry, Workspace
@@ -110,13 +113,25 @@ class AnalysisTab(QWidget):
         self.summary.setWordWrap(True)
         self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
-        self.controls = QHBoxLayout()
-        self.controls_second = QHBoxLayout()
+        # Umbrechende Leisten: Das Fenster bleibt auch mit vielen Feldern schmal.
+        self.controls = FlowLayout()
+        self.controls_second = FlowLayout()
         layout = QVBoxLayout(self)
         layout.addLayout(self.controls)
         layout.addLayout(self.controls_second)
-        layout.addWidget(self.stack, 1)
-        layout.addWidget(self.summary)
+        # Plot und Ergebnistext teilen sich die Höhe; der Text rollt, statt den Plot zu
+        # verdrängen. Die Grenze lässt sich mit der Maus verschieben.
+        summary_scroll = QScrollArea()
+        summary_scroll.setWidgetResizable(True)
+        summary_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        summary_scroll.setWidget(self.summary)
+        self.splitter = QSplitter(Qt.Orientation.Vertical)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.addWidget(self.stack)
+        self.splitter.addWidget(summary_scroll)
+        self.splitter.setStretchFactor(0, 3)
+        self.splitter.setStretchFactor(1, 1)
+        layout.addWidget(self.splitter, 1)
 
         self._timer = QTimer(self, singleShot=True, interval=200)
         self._timer.timeout.connect(self.refresh)
@@ -143,8 +158,7 @@ class AnalysisTab(QWidget):
         row = self.controls_second if second_row else self.controls
         label = QLabel()
         self.labels[key] = label
-        row.addWidget(label)
-        row.addWidget(widget)
+        row.addWidget(labeled(label, widget))
         if hasattr(widget, "currentIndexChanged"):
             widget.currentIndexChanged.connect(self.mark_dirty)
         elif hasattr(widget, "toggled"):
@@ -511,6 +525,7 @@ class DecayTab(WindowTab):
         self.pressure = self.add_control("pressure_series", QComboBox(), second_row=True)
         self.temperature = self.add_control("temperature_series", QComboBox(), second_row=True)
         self.hint = QLabel()
+        self.hint.setWordWrap(True)
         self.controls_second.addWidget(self.hint)
         self.controls_second.addStretch(1)
         self.offset.currentIndexChanged.connect(self._enable)

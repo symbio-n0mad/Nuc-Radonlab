@@ -30,8 +30,18 @@ die Darstellung: Name, Farbe, Linienstärke, Linienart.
 ``Muster``
    Tages-, Wochen- und Zyklusverläufe mit Rotationstest, siehe :doc:`muster`. Bei Gruppierung
    „gesamt“ werden alle sichtbaren Reihen verglichen, sonst gilt die ausgewählte.
-``Zeiträume``, ``Heatmap``, ``Periodogramm``, ``Zerlegung``
-   Wie die gleichnamigen Befehle der Kommandozeile.
+``Zeiträume``
+   Mittel je Tag, Woche, Monat oder Jahr mit Abdeckung, siehe :ref:`muster-zeitraeume`
+   (Befehl ``radonlab means``).
+``Heatmap``
+   Jede Stunde als Farbfeld, Tage gegen Uhrzeit, siehe :ref:`muster-heatmap`
+   (Befehl ``radonlab heatmap``).
+``Periodogramm``
+   Welche Perioden in der Messung stecken, siehe :ref:`muster-periodogramm`
+   (Befehl ``radonlab spectrum``).
+``Zerlegung``
+   Trend, periodischer Anteil und Rest, siehe :ref:`muster-zerlegung`
+   (Befehl ``radonlab decompose``).
 ``Halbwertszeit``
    Abklingversuch der ausgewählten Reihe mit Fit, Fenster per Maus und Dichtigkeit, siehe
    :doc:`physik`. Mit einer Luftdruck-Reihe zeigt der Text auch das „Atmen“ des Gefäßes.

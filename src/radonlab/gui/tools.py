@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -24,6 +25,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -43,6 +45,7 @@ from radonlab.core.i18n import tr
 from radonlab.core.quantities import RADON
 from radonlab.core.units import BQ_M3, convert
 from radonlab.gui.analysis_tabs import _number
+from radonlab.gui.screen import fit_resize
 from radonlab.gui.workspace import Workspace
 from radonlab.physics.buildup import SourceResult
 from radonlab.physics.calibration import (
@@ -85,15 +88,30 @@ class _PlotDialog(QDialog):
         right = QWidget()
         right_layout = QVBoxLayout(right)
         right_layout.addWidget(NavigationToolbar2QT(self.canvas, self))
-        right_layout.addWidget(self.canvas, 1)
-        right_layout.addWidget(self.result)
+        # Plot und Text teilen sich die Höhe; beide Seiten rollen, damit der Dialog auch auf
+        # kleine Bildschirme passt.
+        result_scroll = QScrollArea()
+        result_scroll.setWidgetResizable(True)
+        result_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        result_scroll.setWidget(self.result)
+        right_split = QSplitter(Qt.Orientation.Vertical)
+        right_split.setChildrenCollapsible(False)
+        right_split.addWidget(self.canvas)
+        right_split.addWidget(result_scroll)
+        right_split.setStretchFactor(0, 3)
+        right_split.setStretchFactor(1, 1)
+        right_layout.addWidget(right_split, 1)
+        left_scroll = QScrollArea()
+        left_scroll.setWidgetResizable(True)
+        left_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        left_scroll.setWidget(left)
         splitter = QSplitter()
-        splitter.addWidget(left)
+        splitter.addWidget(left_scroll)
         splitter.addWidget(right)
         splitter.setStretchFactor(1, 1)
         layout = QVBoxLayout(self)
         layout.addWidget(splitter)
-        self.resize(1200, 720)
+        fit_resize(self, 1200, 720)
 
     def draw(self, spec) -> None:
         self.figure.clear()
@@ -239,7 +257,7 @@ class BuildingDialog(QDialog):
         layout.addWidget(hint)
         layout.addWidget(self.table)
         layout.addWidget(buttons)
-        self.resize(560, 360)
+        fit_resize(self, 560, 360)
 
     def rows(self) -> list[tuple[int, float, float | None]]:
         """Gewählte Räume als ``(schlüssel, volumen, quellstärke)``."""

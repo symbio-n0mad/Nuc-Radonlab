@@ -59,6 +59,7 @@ class BuildupTab(WindowTab):
         for edit in (self.volume, self.ambient):
             edit.setMaximumWidth(70)
         self.hint = QLabel()
+        self.hint.setWordWrap(True)
         self.controls_second.addWidget(self.hint)
         self.controls_second.addStretch(1)
         self.thoron.currentIndexChanged.connect(self._enable)

@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QStackedWidget,
+    QTabBar,
     QTabWidget,
     QToolBar,
     QToolButton,
@@ -64,6 +65,7 @@ from radonlab.gui.diary import DiaryPanel, EventDialog, NotesPanel
 from radonlab.gui.importer import ImportWizard, matching_profile, profiles_dir
 from radonlab.gui.plot_view import TimeSeriesView
 from radonlab.gui.room_tabs import BuildupTab, VentilationTab
+from radonlab.gui.screen import fit_resize, keep_on_screen
 from radonlab.gui.sensors import DifferenceDialog, WeatherDialog
 from radonlab.gui.series_panel import SeriesPanel
 from radonlab.gui.settings import Settings, parse_thresholds
@@ -139,11 +141,12 @@ class MainWindow(QMainWindow):
         self.profiles_folder = profiles_folder or profiles_dir()
         self.dwd_client = dwd_client
         self.setAcceptDrops(True)
-        self.resize(1400, 860)
+        fit_resize(self, 1400, 860)
 
         self.plot_view = TimeSeriesView(self.workspace, settings)
         self.drop_hint = QLabel()
         self.drop_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.drop_hint.setWordWrap(True)
         font = QFont(self.drop_hint.font())
         font.setPointSize(font.pointSize() + 4)
         self.drop_hint.setFont(font)
@@ -170,9 +173,9 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self.tabs)
 
         self.series_panel = SeriesPanel(self.workspace, settings)
-        self.series_panel.setMinimumWidth(270)
+        self.series_panel.setMinimumWidth(200)
         self.stats_panel = StatsPanel(self.workspace, settings, self.runner, only_current=True)
-        self.stats_panel.setMinimumWidth(360)
+        self.stats_panel.setMinimumWidth(240)
         self.series_dock = self._dock("series", self.series_panel,
                                       Qt.DockWidgetArea.LeftDockWidgetArea)
         self.stats_dock = self._dock("stats", self.stats_panel,
@@ -229,6 +232,7 @@ class MainWindow(QMainWindow):
     def _dock(self, name: str, widget, area) -> QDockWidget:
         dock = QDockWidget(self)
         dock.setObjectName(f"dock_{name}")
+        dock.setWindowTitle(tr(f"dock_{name}", self.settings.language))
         dock.setWidget(widget)
         dock.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetMovable
                          | QDockWidget.DockWidgetFeature.DockWidgetFloatable)
@@ -975,6 +979,25 @@ class MainWindow(QMainWindow):
             lambda error: QMessageBox.warning(self, tr("act_report", lang), error),
         )
 
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt-Namensschema
+        super().showEvent(event)
+        QTimer.singleShot(0, self.hide_stale_tab_bars)
+
+    def hide_stale_tab_bars(self) -> None:
+        """Blendet Reiterleisten der Andockfenster aus, die Qt beim Gruppieren liegen lässt.
+
+        Werden drei Andockfenster nacheinander zu Reitern gruppiert, legt Qt für die Gruppe eine
+        neue Leiste an und lässt die alte mit nur zwei Reitern sichtbar stehen. Sie lag dann
+        mitten im Fenster über dem Plot. Ausgeblendet wird jede Leiste, deren Reiter vollständig
+        in einer anderen, größeren Leiste vorkommen.
+        """
+        direct = Qt.FindChildOption.FindDirectChildrenOnly
+        bars = [bar for bar in self.findChildren(QTabBar, options=direct) if bar.isVisible()]
+        tabs = {bar: {bar.tabText(i) for i in range(bar.count())} for bar in bars}
+        for bar in bars:
+            if any(other is not bar and tabs[bar] < tabs[other] for other in bars):
+                bar.hide()
+
     # Fensterlage merken
     def _restore_layout(self) -> None:
         store = self.settings.store()
@@ -983,6 +1006,7 @@ class MainWindow(QMainWindow):
             self.restoreGeometry(geometry)
         if isinstance(state, QByteArray):
             self.restoreState(state)
+        keep_on_screen(self)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt-Namensschema
         if not self._may_discard():

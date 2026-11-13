@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import tr
 from radonlab.core.series import localize
+from radonlab.gui.screen import fit_resize
 from radonlab.gui.worker import TaskRunner
 from radonlab.gui.workspace import Workspace
 from radonlab.io.dwd import PARAMETERS, Client, Station, find_stations, nearest_stations
@@ -48,7 +49,7 @@ class WeatherDialog(QDialog):
         self.client = client or Client()
         self.stations: list[Station] = []
         self.setWindowTitle(tr("weather_title", lang))
-        self.resize(560, 560)
+        fit_resize(self, 560, 560)
 
         self.query = QLineEdit()
         self.lat, self.lon = QLineEdit(), QLineEdit()

@@ -83,6 +83,8 @@ Tag im Monat               44 Bq/m³      0,82
 Der Tag im Monat hat zwar eine große Spanne, aber kein festes Muster: Die Spanne entsteht durch
 Zufall. Ohne Test wäre das nicht zu erkennen.
 
+.. _muster-zeitraeume:
+
 Mittel je Zeitraum
 ------------------
 
@@ -90,11 +92,15 @@ Mittel je Zeitraum
 vollständig ein Zeitraum gemessen wurde. Unter 50 % wird der Balken blass. Einzelheiten:
 :mod:`radonlab.analysis.periods`.
 
+.. _muster-heatmap:
+
 Heatmap
 -------
 
 ``radonlab heatmap`` zeigt jede Stunde der Messung als Farbfeld: Zeilen sind Tage, Spalten
 Uhrzeiten. Einzelne Ereignisse, Wochenenden und Lüftungsgewohnheiten fallen so sofort auf.
+
+.. _muster-periodogramm:
 
 Periodogramm
 ------------
@@ -102,6 +108,8 @@ Periodogramm
 ``radonlab spectrum`` zeigt, welche Perioden in der Messung stecken und mit welcher Amplitude in
 Bq/m³. Rechnung und Gipfelregel: :mod:`radonlab.analysis.spectrum`. Ein Wochenmuster erzeugt neben
 dem Gipfel bei 7 Tagen oft auch Obertöne bei 3,5 und 2,3 Tagen.
+
+.. _muster-zerlegung:
 
 Zerlegung
 ---------
