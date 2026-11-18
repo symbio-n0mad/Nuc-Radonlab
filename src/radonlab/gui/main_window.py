@@ -532,18 +532,23 @@ class MainWindow(QMainWindow):
         client = dialog.client
         self.statusBar().showMessage(tr("weather_loading", lang))
         self.runner.submit(
-            "dwd-series", lambda: client.series(station, parameters, start, end),
+            "dwd-series", lambda: client.load(station, parameters, start, end),
             self._weather_loaded,
             lambda error: QMessageBox.warning(self, tr("weather_title", lang), error),
         )
 
-    def _weather_loaded(self, series_list) -> None:
+    def _weather_loaded(self, loaded) -> None:
+        series_list = loaded.series
         for series in series_list:
             self.workspace.add_series(mark_saturation(series)[0])
         self.statusBar().showMessage(tr("loaded", self.settings.language, n=len(series_list)),
                                      5000)
         self.plot_view.refresh()
         self.plot_view.fit()
+        self.weather_notes = list(loaded.notes)
+        if loaded.notes and self.ask_user:
+            QMessageBox.information(self, tr("weather_notes", self.settings.language),
+                                    "\n".join(loaded.notes))
 
     def add_difference(self) -> None:
         """Neue Reihe A − B, etwa Temperatur innen minus außen."""

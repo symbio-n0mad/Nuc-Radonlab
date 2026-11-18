@@ -351,19 +351,18 @@ def _weather(args: argparse.Namespace, loaded: list[Series]) -> list[Series]:
     end = max(series.end_time for series in anchored)
     parameters = [part.strip() for part in args.dwd_params.split(",") if part.strip()]
     client = DwdClient()
-    found = find_stations(client.stations(parameters), args.dwd, start, end)
+    found = find_stations(client.stations(parameters), args.dwd, start, end, parameters)
+    found = [station for station in found if station.overlaps(start, end, parameters)]
     if not found:
-        raise RadonlabError(f"Keine DWD-Station passt zu {args.dwd!r} und misst "
-                            f"{', '.join(parameters)}.")
+        raise RadonlabError(f"Keine DWD-Station zu {args.dwd!r} hat von {start:%d.%m.%Y} bis "
+                            f"{end:%d.%m.%Y} Werte für {', '.join(parameters)}.")
     station = found[0]
-    if not station.covers(start, end):
-        choices = "; ".join(f"{item.id} {item.name} ({item.period_text()})" for item in found[:8])
-        raise RadonlabError(f"Keine Station zu {args.dwd!r} deckt {start:%d.%m.%Y} bis "
-                            f"{end:%d.%m.%Y} ab. Gefunden: {choices}")
-    print(f"DWD-Station {station.id} {station.name} ({station.state}, {station.height:.0f} m)",
-          file=sys.stderr)
-    return [mark_saturation(series)[0] for series in
-            client.series(station, parameters, start, end)]
+    print(f"DWD-Station {station.id} {station.name} ({station.state}, {station.height:.0f} m): "
+          f"{station.offer_text(parameters, start, end)}", file=sys.stderr)
+    loaded = client.load(station, parameters, start, end)
+    for note in loaded.notes:
+        print(f"Hinweis: {note}", file=sys.stderr)
+    return [mark_saturation(series)[0] for series in loaded.series]
 
 
 def _run_correlate(args: argparse.Namespace, series_list: list[Series]) -> None:

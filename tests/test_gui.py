@@ -419,10 +419,12 @@ def test_weather_dialog_with_fake_server(qtbot, settings, tmp_path, monkeypatch)
     qtbot.waitUntil(lambda: dialog.results.count() == 1, timeout=TIMEOUT)
     station, parameters, start, end = dialog.request()
     assert station.name == "Freiburg" and parameters == ["temperature", "pressure"]
-    series = client.series(station, ["temperature"], localize("2025-01-01"),
-                           localize("2025-01-01 05:00"))
-    window._weather_loaded(series)
-    assert window.workspace.entries()[0].name == "DWD Freiburg Temperatur"
+    # Die Fake-Station hat keine Luftdruck-Dateien: Temperatur kommt trotzdem, mit Hinweis.
+    loaded = client.load(station, parameters, localize("2025-01-01"),
+                         localize("2025-01-01 05:00"))
+    window._weather_loaded(loaded)
+    assert [entry.name for entry in window.workspace.entries()] == ["DWD Freiburg Temperatur"]
+    assert window.weather_notes == ["Freiburg misst keine Luftdruck-Werte."]
 
 
 def test_window_fits_small_screens(window, qtbot):

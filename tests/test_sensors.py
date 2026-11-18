@@ -261,7 +261,7 @@ PRESSURE = """Stations_id von_datum bis_datum Stationshoehe geoBreite geoLaenge 
 """
 
 
-def test_station_search_prefers_open_stations_with_all_quantities(tmp_path):
+def test_station_search_ranks_complete_stations_but_keeps_partial_ones(tmp_path):
     def fetch(url: str) -> bytes:
         return (PRESSURE if "/pressure/" in url else CLOSED).encode("latin-1")
 
@@ -269,26 +269,72 @@ def test_station_search_prefers_open_stations_with_all_quantities(tmp_path):
     start, end = localize("2025-01-01"), localize("2025-06-01")
     # Nach Kennung sortiert käme die 2011 geschlossene Station zuerst.
     found = dwd.find_stations(client.stations("temperature"), "Berlin", start, end)
-    assert [station.id for station in found] == ["00433", "00400", "00399"]
+    assert [station.id for station in found] == ["00400", "00433", "00399"]
     assert found[0].covers(start, end) and not found[-1].covers(start, end)
     assert found[-1].period_text() == "1969–2011"
-    # Mit Luftdruck: nur Stationen mit beiden Größen, Zeitraum = Schnittmenge.
-    both = {station.id: station for station in client.stations(["temperature", "pressure"])}
-    assert set(both) == {"00399", "00433"}
-    assert both["00433"].start == pd.Timestamp("1960-01-01", tz="UTC")
-    assert not both["00433"].covers(start, end)  # Luftdruck endet 2024
-    assert both["00433"].covers(localize("2023-01-01"), localize("2023-02-01"))
+    # Mit Luftdruck: alle Stationen mit wenigstens einer Größe; was fehlt, steht dabei.
+    wanted = ["temperature", "pressure"]
+    stations = {station.id: station for station in client.stations(wanted)}
+    assert set(stations) == {"00399", "00400", "00433"}
+    assert stations["00400"].offer_text(wanted, start, end) == "Temperatur ✓, Luftdruck –"
+    assert stations["00433"].offer_text(wanted, start, end) == "Temperatur ✓, Luftdruck –"
+    assert stations["00433"].offer_text(wanted, localize("2024-01-01"),
+                                        localize("2025-01-01")) == ("Temperatur ✓, "
+                                                                    "Luftdruck (teilweise)")
+    assert not stations["00433"].covers(start, end, wanted)
+    assert stations["00433"].covers(localize("2023-01-01"), localize("2023-02-01"), wanted)
+    ranked = dwd.find_stations(list(stations.values()), "Berlin", localize("2024-01-01"),
+                               localize("2025-01-01"), wanted)
+    assert ranked[0].id == "00433"  # Temperatur ganz, Luftdruck teilweise
+    near = dwd.nearest_stations(list(stations.values()), 52.5, 13.4, start, end, 5, wanted)
+    assert {station.id for station, _ in near} == {"00400", "00433"}
+
+
+def test_partial_load_keeps_what_exists(tmp_path):
+    client = dwd.Client(tmp_path, FakeDwd())
+    station = client.stations(["temperature", "pressure"])[0]
+    loaded = client.load(station, ["temperature", "pressure"], localize("2025-01-01 00:00"),
+                         localize("2025-01-01 02:00"))
+    assert [series.quantity for series in loaded.series] == ["temperature"]
+    assert loaded.notes == ["Freiburg misst keine Luftdruck-Werte."]
+    with pytest.raises(RadonlabError, match="misst keine Luftdruck"):
+        client.load(station, ["pressure"], localize("2025-01-01"), localize("2025-01-02"))
 
 
 def test_dwd_error_names_available_period(tmp_path):
     client = dwd.Client(tmp_path, FakeDwd())
     station = client.stations()[0]
-    with pytest.raises(RadonlabError, match=r"von 01\.01\.2025 bis 01\.01\.2025"):
+    with pytest.raises(RadonlabError, match=r"vorhanden von 01\.01\.2025 bis 01\.01\.2025"):
         client.series(station, ["temperature"], localize("2020-01-01"), localize("2020-02-01"))
+    # Teilweise im Zeitraum: geladen, mit Hinweis.
+    loaded = client.load(station, ["temperature"], localize("2024-12-20"),
+                         localize("2025-01-10"))
+    assert loaded.notes == ["Freiburg: Temperatur nur von 01.01.2025 bis 01.01.2025."]
 
 
-def test_newer_file_wins_but_keeps_older_values(tmp_path):
-    first = dwd.parse_product(product_zip("1443;2025010100;3;1.0;80.0;eor\n"))
-    second = dwd.parse_product(product_zip("1443;2025010100;3;-999;81.0;eor\n"))
-    merged = pd.concat([first, second]).groupby(level=0).last()
-    assert merged["TT_TU"].iloc[0] == 1.0 and merged["RF_TU"].iloc[0] == 81.0
+def test_checked_historical_values_win_over_recent(tmp_path):
+    """Bei Überschneidung gilt „historical“ (geprüft); „recent“ füllt nur Lücken."""
+    client = dwd.Client(tmp_path, FakeDwd())
+    station = client.stations()[0]
+    temperature = client.series(station, ["temperature"], localize("2025-01-01 00:00"),
+                                localize("2025-01-01 05:00"))[0]
+    # 01:00 fehlt in historical (-999) und kommt aus recent, 00:00 nur aus historical.
+    assert temperature.values.tolist() == [1.5, 2.0, 2.5]
+
+
+def test_historical_wins_on_conflicting_values(tmp_path):
+    fake = FakeDwd()
+
+    def fetch(url: str) -> bytes:
+        if url.endswith("_akt.zip"):
+            # recent meldet für 00:00 einen anderen (ungeprüften) Wert
+            return product_zip("1443;2025010100;1;9.9;10.0;eor\n1443;2025010101;1;2.0;81.0;eor\n")
+        return fake(url)
+
+    client = dwd.Client(tmp_path, fetch)
+    station = client.stations()[0]
+    temperature, humidity = client.series(station, ["temperature", "humidity"],
+                                          localize("2025-01-01 00:00"),
+                                          localize("2025-01-01 01:00"))
+    assert temperature.values.tolist() == [1.5, 2.0]
+    assert humidity.values.tolist() == [80.0, 81.0]
