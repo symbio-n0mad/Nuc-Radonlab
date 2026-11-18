@@ -246,3 +246,49 @@ def test_dwd_series_merges_files_and_handles_missing(tmp_path):
     assert len(fetch.calls) == calls  # alles aus dem Zwischenspeicher
     with pytest.raises(RadonlabError):
         client.series(station, ["schnee"], localize("2025-01-01"), localize("2025-01-02"))
+
+
+CLOSED = """Stations_id von_datum bis_datum Stationshoehe geoBreite geoLaenge Stationsname Bundesland Abgabe
+----------- --------- --------- ------------- --------- --------- ----------------------------------------- ---------- ------
+00399 19691201 20110801             37     52.5198   13.4057 Berlin-Alexanderplatz                    Berlin                                   Frei
+00433 19510101 20261106             48     52.4675   13.4021 Berlin-Tempelhof                         Berlin                                   Frei
+00400 19910101 20261106             60     52.6309   13.5022 Berlin-Buch                              Berlin                                   Frei
+"""
+PRESSURE = """Stations_id von_datum bis_datum Stationshoehe geoBreite geoLaenge Stationsname Bundesland Abgabe
+----------- --------- --------- ------------- --------- --------- ----------------------------------------- ---------- ------
+00399 19691201 20110801             37     52.5198   13.4057 Berlin-Alexanderplatz                    Berlin                                   Frei
+00433 19600101 20240630             48     52.4675   13.4021 Berlin-Tempelhof                         Berlin                                   Frei
+"""
+
+
+def test_station_search_prefers_open_stations_with_all_quantities(tmp_path):
+    def fetch(url: str) -> bytes:
+        return (PRESSURE if "/pressure/" in url else CLOSED).encode("latin-1")
+
+    client = dwd.Client(tmp_path, fetch)
+    start, end = localize("2025-01-01"), localize("2025-06-01")
+    # Nach Kennung sortiert käme die 2011 geschlossene Station zuerst.
+    found = dwd.find_stations(client.stations("temperature"), "Berlin", start, end)
+    assert [station.id for station in found] == ["00433", "00400", "00399"]
+    assert found[0].covers(start, end) and not found[-1].covers(start, end)
+    assert found[-1].period_text() == "1969–2011"
+    # Mit Luftdruck: nur Stationen mit beiden Größen, Zeitraum = Schnittmenge.
+    both = {station.id: station for station in client.stations(["temperature", "pressure"])}
+    assert set(both) == {"00399", "00433"}
+    assert both["00433"].start == pd.Timestamp("1960-01-01", tz="UTC")
+    assert not both["00433"].covers(start, end)  # Luftdruck endet 2024
+    assert both["00433"].covers(localize("2023-01-01"), localize("2023-02-01"))
+
+
+def test_dwd_error_names_available_period(tmp_path):
+    client = dwd.Client(tmp_path, FakeDwd())
+    station = client.stations()[0]
+    with pytest.raises(RadonlabError, match=r"von 01\.01\.2025 bis 01\.01\.2025"):
+        client.series(station, ["temperature"], localize("2020-01-01"), localize("2020-02-01"))
+
+
+def test_newer_file_wins_but_keeps_older_values(tmp_path):
+    first = dwd.parse_product(product_zip("1443;2025010100;3;1.0;80.0;eor\n"))
+    second = dwd.parse_product(product_zip("1443;2025010100;3;-999;81.0;eor\n"))
+    merged = pd.concat([first, second]).groupby(level=0).last()
+    assert merged["TT_TU"].iloc[0] == 1.0 and merged["RF_TU"].iloc[0] == 81.0

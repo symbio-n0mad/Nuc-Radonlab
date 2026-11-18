@@ -53,6 +53,13 @@ Kommandozeile hängt ``--dwd`` sie an jeden Befehl an:
 
    radonlab correlate buero.txt --dwd Freiburg --dwd-params temperature,pressure
 
+**Welche Station?** Viele DWD-Stationen sind geschlossen, und nicht jede misst alles: Von rund
+670 Stationen mit Temperatur liefern nur etwa 330 auch Luftdruck. radonlab zeigt darum nur
+Stationen, die *alle* gewählten Größen messen, und setzt die, die den ganzen Zeitraum abdecken,
+an den Anfang. Hinter jeder Station steht ihr Messzeitraum, etwa „1969–2011“; blasse Einträge
+decken den Zeitraum nicht ab. Auf der Kommandozeile nimmt ``--dwd Berlin`` die erste passende
+Station und meldet, wenn keine passt.
+
 Woher die Daten kommen, welche Größen es gibt und wie sie zwischengespeichert werden:
 :mod:`radonlab.io.dwd`. Gesendet wird dabei nur die Anfrage an den DWD-Server.
 

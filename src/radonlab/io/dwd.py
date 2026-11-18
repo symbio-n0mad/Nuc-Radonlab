@@ -64,6 +64,7 @@ https://opendata.dwd.de/climate_environment/CDC/Readme_intro_CDC_ftp.pdf.
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import math
 import os
@@ -118,6 +119,21 @@ class Station:
     start: pd.Timestamp
     end: pd.Timestamp
 
+    def covers(self, start: pd.Timestamp, end: pd.Timestamp) -> bool:
+        """Liefert die Station Werte für den ganzen Zeitraum?
+
+        Die Stationsliste nennt als Ende den letzten Tag mit Daten; ein Tag Spielraum am Ende
+        fängt ab, dass die Daten des laufenden Tages erst am nächsten Tag erscheinen.
+        """
+        return (self.start <= start.tz_convert("UTC")
+                and self.end >= end.tz_convert("UTC").normalize() - pd.Timedelta(days=1))
+
+    def period_text(self, lang: str = "de") -> str:
+        """Messzeitraum wie „1951–heute“ oder „1969–2011“."""
+        recent = self.end >= pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=30)
+        today = "heute" if lang == "de" else "today"
+        return f"{self.start:%Y}–{today if recent else f'{self.end:%Y}'}"
+
     def distance_km(self, lat: float, lon: float) -> float:
         """Entfernung über die Erdoberfläche (Haversine, Erdradius 6371 km)."""
         phi1, phi2 = math.radians(lat), math.radians(self.lat)
@@ -170,14 +186,30 @@ class Client:
         path.write_bytes(data)
         return data
 
-    def stations(self, parameter: str = "temperature") -> list[Station]:
-        """Alle Stationen, die die Messgröße liefern oder geliefert haben."""
-        folder, code = PARAMETERS[parameter][:2]
-        url = f"{BASE_URL}{folder}/recent/{code}_Stundenwerte_Beschreibung_Stationen.txt"
-        stations = parse_stations(self._cached(url, RECENT_MAX_AGE_S).decode("latin-1"))
-        if not stations:
-            raise RadonlabError(f"Die Stationsliste des DWD ist leer oder unlesbar. {CHANGED}")
-        return stations
+    def stations(self, parameters: str | list[str] = "temperature") -> list[Station]:
+        """Alle Stationen, die die Messgrößen liefern oder geliefert haben.
+
+        Bei mehreren Messgrößen nur die Stationen, die alle messen; als Zeitraum gilt der, in
+        dem alle zugleich vorliegen. Jede Messgröße hat beim DWD eine eigene Stationsliste,
+        und viele Stationen messen etwa Temperatur, aber keinen Luftdruck.
+        """
+        if isinstance(parameters, str):
+            parameters = [parameters]
+        merged: dict[str, Station] | None = None
+        for folder, code in dict.fromkeys(PARAMETERS[name][:2] for name in parameters):
+            url = f"{BASE_URL}{folder}/recent/{code}_Stundenwerte_Beschreibung_Stationen.txt"
+            listed = parse_stations(self._cached(url, RECENT_MAX_AGE_S).decode("latin-1"))
+            if not listed:
+                raise RadonlabError(f"Die Stationsliste des DWD ist leer oder unlesbar. {CHANGED}")
+            current = {station.id: station for station in listed}
+            if merged is None:
+                merged = current
+                continue
+            merged = {key: dataclasses.replace(station, start=max(station.start,
+                                                                  current[key].start),
+                                               end=min(station.end, current[key].end))
+                      for key, station in merged.items() if key in current}
+        return list((merged or {}).values())
 
     def _files(self, folder: str, period: str) -> list[str]:
         listing = self._cached(f"{BASE_URL}{folder}/{period}/", RECENT_MAX_AGE_S)
@@ -197,9 +229,10 @@ class Client:
                     data = self._cached(f"{BASE_URL}{folder}/{period}/{name}", max_age)
                     frames.append(parse_product(data))
         if not frames:
-            raise RadonlabError(f"Station {station}: keine Daten für {parameter}.")
-        frame = pd.concat(frames).sort_index()
-        return frame[~frame.index.duplicated(keep="last")]
+            raise RadonlabError(f"Station {station} misst keine {PARAMETERS[parameter][5]}-Werte. "
+                                f"Bitte eine andere Station wählen.")
+        # Überschneiden sich Dateien, gilt der neuere Wert; fehlt er dort, der ältere.
+        return pd.concat(frames).groupby(level=0).last()
 
     def series(self, station: Station, parameters: list[str], start: pd.Timestamp,
                end: pd.Timestamp) -> list[Series]:
@@ -224,7 +257,13 @@ class Client:
                 raise RadonlabError(f"DWD-Datei ohne Spalte {column}. {CHANGED}")
             values = frame.loc[(frame.index >= low) & (frame.index <= high), column]
             if values.dropna().empty:
-                raise RadonlabError(f"{station.name}: keine {label}-Werte im Zeitraum.")
+                available = frame[column].dropna().index
+                where = (f" Die Station hat {label}-Werte von {available[0]:%d.%m.%Y} bis "
+                         f"{available[-1]:%d.%m.%Y}." if len(available) else "")
+                raise RadonlabError(
+                    f"{station.name} ({station.id}): keine {label}-Werte von "
+                    f"{start:%d.%m.%Y} bis {end:%d.%m.%Y}.{where} Bitte eine Station wählen, "
+                    f"die den Zeitraum abdeckt.")
             grid = pd.date_range(values.index[0], values.index[-1], freq="h")
             values = values.reindex(grid)
             result.append(Series(
@@ -273,20 +312,27 @@ def parse_product(data: bytes) -> pd.DataFrame:
     return frame.apply(pd.to_numeric, errors="coerce").replace(-999, np.nan)
 
 
-def find_stations(stations: list[Station], query: str) -> list[Station]:
-    """Stationen nach Kennung (auch ohne führende Nullen) oder Namensteil."""
+def find_stations(stations: list[Station], query: str, start: pd.Timestamp | None = None,
+                  end: pd.Timestamp | None = None) -> list[Station]:
+    """Stationen nach Kennung (auch ohne führende Nullen) oder Namensteil.
+
+    Mit Zeitraum stehen die Stationen vorn, die ihn ganz abdecken. Ohne diese Sortierung käme
+    oft eine längst geschlossene Station zuerst (etwa Berlin-Alexanderplatz, bis 2011).
+    """
     query = query.strip()
     if query.isdigit():
-        return [station for station in stations if station.id == query.zfill(5)]
-    return [station for station in stations if query.lower() in station.name.lower()]
+        found = [station for station in stations if station.id == query.zfill(5)]
+    else:
+        found = [station for station in stations if query.lower() in station.name.lower()]
+    if start is not None and end is not None:
+        found.sort(key=lambda station: (not station.covers(start, end), -station.end.value))
+    return found
 
 
 def nearest_stations(stations: list[Station], lat: float, lon: float, start: pd.Timestamp,
                      end: pd.Timestamp, count: int = 5) -> list[tuple[Station, float]]:
     """Die nächsten Stationen, die den ganzen Zeitraum abdecken, mit Entfernung in km."""
-    covering = [station for station in stations
-                if station.start <= start.tz_convert("UTC") and station.end >= end.tz_convert("UTC")
-                - pd.Timedelta(days=1)]
+    covering = [station for station in stations if station.covers(start, end)]
     ranked = sorted(((station, station.distance_km(lat, lon)) for station in covering),
                     key=lambda item: item[1])
     return ranked[:count]

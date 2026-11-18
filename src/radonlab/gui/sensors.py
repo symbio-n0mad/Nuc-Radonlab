@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pandas as pd
 from PySide6.QtCore import QDateTime, Qt
+from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -118,17 +119,19 @@ class WeatherDialog(QDialog):
     def search(self) -> None:
         """Lädt die Stationsliste im Hintergrund und zeigt die Treffer."""
         self.status.setText(tr("weather_loading", self.lang))
-        first = next((key for key, box in self.parameters.items() if box.isChecked()),
-                     "temperature")
+        chosen = [key for key, box in self.parameters.items() if box.isChecked()]
         query, lat, lon = self.query.text(), self.lat.text(), self.lon.text()
         start, end = self.period()
+        self.searched = (start, end)
 
         def work():
-            stations = self.client.stations(first)
+            # Nur Stationen, die alle gewählten Messgrößen liefern; passende zuerst.
+            stations = self.client.stations(chosen or ["temperature"])
             if lat.strip() and lon.strip():
                 return nearest_stations(stations, float(lat.replace(",", ".")),
                                         float(lon.replace(",", ".")), start, end, 10)
-            return [(station, None) for station in find_stations(stations, query)][:30]
+            return [(station, None) for station in find_stations(stations, query, start,
+                                                                 end)][:30]
 
         self.runner.submit("dwd-search", work, self._show, self.status.setText)
 
@@ -136,10 +139,16 @@ class WeatherDialog(QDialog):
         self.results.clear()
         self.stations = []
         for station, distance in found:
-            text = f"{station.id}  {station.name} ({station.state}, {station.height:.0f} m)"
+            text = (f"{station.id}  {station.name} ({station.state}, {station.height:.0f} m, "
+                    f"{station.period_text(self.lang)})")
             if distance is not None:
                 text += f" · {distance:.1f} km"
             item = QListWidgetItem(text)
+            if not station.covers(*self.searched):
+                # Bleibt wählbar (vielleicht reicht ein Teil), ist aber blass markiert.
+                item.setForeground(self.palette().color(QPalette.ColorGroup.Disabled,
+                                                        QPalette.ColorRole.Text))
+                item.setToolTip(tr("weather_not_covering", self.lang))
             item.setData(Qt.ItemDataRole.UserRole, len(self.stations))
             self.results.addItem(item)
             self.stations.append(station)

@@ -163,6 +163,12 @@ TEXTS = {
     "weather_period": ("Zeitraum", "Period"),
     "weather_loading": ("Lade Daten vom DWD …", "Loading data from DWD …"),
     "weather_none": ("Keine passende Station gefunden.", "No matching station found."),
+    "weather_not_covering": (
+        "Diese Station deckt den Zeitraum nicht ganz ab (geschlossen, später eröffnet oder ohne "
+        "eine der Messgrößen).",
+        "This station does not cover the whole period (closed, opened later or lacking one of "
+        "the quantities).",
+    ),
     "weather_note": (
         "Die Daten kommen vom Open-Data-Server des DWD. Gesendet wird nur die Anfrage.",
         "Data come from the DWD open-data server. Only the request is sent.",
