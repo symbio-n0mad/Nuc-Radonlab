@@ -331,7 +331,8 @@ def test_report_and_data_export(qtbot, window, tmp_path, monkeypatch):
     monkeypatch.setattr("radonlab.gui.main_window.QFileDialog.getSaveFileName",
                         lambda *args, **kwargs: (str(report), ""))
     window.create_report()
-    qtbot.waitUntil(report.exists, timeout=TIMEOUT)
+    # Erst die Fertig-Meldung: Die Datei entsteht im Hintergrund und kann noch halb sein.
+    qtbot.waitUntil(lambda: str(report) in window.statusBar().currentMessage(), timeout=TIMEOUT)
     assert "messwerte_buero" in report.read_text()
     data = tmp_path / "daten.csv"
     monkeypatch.setattr("radonlab.gui.main_window.QFileDialog.getSaveFileName",

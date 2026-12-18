@@ -445,6 +445,8 @@ TEXTS = {
     "dev_searching": ("Suche Geräte …", "Searching devices …"),
     "dev_found": ("{n} Gerät(e) gefunden.", "{n} device(s) found."),
     "dev_error": ("Fehler", "Error"),
+    "dev_connecting": ("Verbinde, das dauert etwa 10 bis 30 Sekunden …",
+                       "Connecting, this takes about 10 to 30 seconds …"),
     "dev_beeped": ("Gepiept.", "Beeped."),
     "dev_reading_history": ("Lese Historie, das kann einige Minuten dauern …",
                             "Reading history, this may take a few minutes …"),

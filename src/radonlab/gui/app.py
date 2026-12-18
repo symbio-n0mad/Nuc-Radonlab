@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 
+from pyqtgraph.util.garbage_collector import GarbageCollector
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
@@ -20,6 +21,10 @@ def main(argv: list[str] | None = None) -> int:
     app.setOrganizationName("radonlab")
     app.setDesktopFileName("radonlab")
     app.setWindowIcon(QIcon(str(icon_path("png"))))
+    # Speicherbereinigung nur im Hauptthread: Läuft sie in einem Rechen-Thread und räumt dort
+    # Qt-Objekte ab, kann sich die Oberfläche aufhängen. Der Sammler schaltet die automatische
+    # Bereinigung ab und räumt einmal je Sekunde im Hauptthread auf.
+    collector = GarbageCollector(interval=1.0)  # noqa: F841 - muss bis zum Ende leben
     window = MainWindow(Settings())
     window.show()
     window.load_paths([arg for arg in argv[1:] if not arg.startswith("-")])

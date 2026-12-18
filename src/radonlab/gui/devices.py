@@ -41,12 +41,11 @@ from radonlab.core.i18n import tr
 from radonlab.device.base import ALARM_INTERVALS, Backend, DeviceInfo
 from radonlab.device.logger import DEFAULT_POLL_S, LiveLogger, LogRecord, read_live_log
 from radonlab.device.service import (
+    apply_settings,
     beep,
     format_status,
     read_history,
     read_status,
-    set_alarm,
-    set_unit,
     write_ftlab,
 )
 from radonlab.gui.settings import Settings
@@ -285,11 +284,13 @@ class DevicePanel(QWidget):
             self.statuses[address] = status.raw
             self.message("\n".join(format_status(status, self.settings.tz)))
 
+        self.message(tr("dev_connecting", self.lang))
         self.runner.submit(read_status(self._backend(), address), done, self._error)
 
     def beep(self) -> None:
         address = self.selected()
         if address is not None:
+            self.message(tr("dev_connecting", self.lang))
             self.runner.submit(beep(self._backend(), address),
                                lambda _: self.message(tr("dev_beeped", self.lang)), self._error)
 
@@ -317,9 +318,19 @@ class DevicePanel(QWidget):
         self.runner.submit(read_history(self._backend(), address), done, self._error)
 
     def edit_settings(self) -> None:
+        """Liest erst die jetzigen Einstellungen, damit der Dialog nichts Falsches vorgibt."""
         address = self.selected()
         if address is None:
             return
+
+        def ready(status) -> None:
+            self.statuses[address] = status.raw
+            self._settings_dialog(address)
+
+        self.message(tr("dev_connecting", self.lang))
+        self.runner.submit(read_status(self._backend(), address), ready, self._error)
+
+    def _settings_dialog(self, address: str) -> None:
         dialog = SettingsDialog(self.statuses.get(address), self.lang, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -327,12 +338,14 @@ class DevicePanel(QWidget):
         unit, enabled = dialog.unit.currentData(), dialog.enabled.isChecked()
         level, interval = dialog.level.value(), dialog.interval.currentData()
 
-        async def apply() -> None:
-            await set_unit(backend, address, unit)
-            await set_alarm(backend, address, enabled, level, "bq/m3", interval)
+        def done(status) -> None:
+            self.statuses[address] = status.raw
+            self.message(tr("dev_settings_done", self.lang))
+            self.message(format_status(status, self.settings.tz)[4])  # Anzeige und Alarm
 
-        self.runner.submit(apply(), lambda _: self.message(tr("dev_settings_done", self.lang)),
-                           self._error)
+        self.message(tr("dev_connecting", self.lang))
+        self.runner.submit(apply_settings(backend, address, unit, enabled, level, interval),
+                           done, self._error)
 
     # Aufzeichnung
     def toggle_log(self) -> None:

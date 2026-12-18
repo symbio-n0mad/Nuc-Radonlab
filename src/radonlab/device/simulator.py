@@ -4,13 +4,16 @@ Ein simuliertes Gerät verhält sich nach außen wie ein RD200 an ``radoneye``:
 
 * **Laufzeit** in Minuten seit dem simulierten Einschalten.
 * **Impulse:** Je 10-Minuten-Intervall zählt das Gerät Poisson-verteilt
-  :math:`N \sim \text{Poisson}(S \cdot 10\,\text{min} \cdot C/37)` Impulse, mit der
-  Empfindlichkeit :math:`S = 0{,}35` Impulsen/min je pCi/L. ``counts_previous`` sind die
-  Impulse des letzten abgeschlossenen Intervalls, ``counts_current`` die des laufenden.
+  :math:`N \sim \text{Poisson}(K \cdot 10\,\text{min} \cdot C/37)` Impulse, mit dem
+  Umrechnungsfaktor :math:`K = 0{,}58` Impulsen/min je pCi/L des echten Geräts. Die Werte
+  streuen darum etwas weniger als echte, die zusätzlich echte Schwankungen enthalten.
+  ``counts_previous`` sind die Impulse des letzten abgeschlossenen Intervalls,
+  ``counts_current`` die des laufenden.
 * **Aktueller Wert** (``latest_bq_m3``): Mittel der aus den Impulsen der letzten sechs
-  Intervalle berechneten Konzentration, also über eine Stunde. Ob das echte Gerät genauso mittelt,
-  ist nicht bekannt (Prüfliste in der Doku).
-* **Historie:** ein Wert je volle Stunde Laufzeit, Mittel der sechs Intervalle dieser Stunde.
+  Intervalle berechneten Konzentration, also über eine Stunde, in der ersten Stunde seit dem Start.
+  So mittelt auch das echte Gerät (geprüft am RD200, Firmware V1.2.4).
+* **Historie:** ein Wert je volle Stunde Laufzeit, Mittel der sechs Intervalle dieser Stunde, also
+  der aktuelle Wert bei voller Stunde.
 * **Sättigung** bei 3696 Bq/m³ wie beim RD200.
 * Einheit und Alarm lassen sich setzen und werden im Status zurückgegeben.
 
@@ -37,11 +40,12 @@ import numpy as np
 import pandas as pd
 
 from radonlab.analysis.saturation import RD200_LIMIT_BQ_M3
+from radonlab.analysis.stats import COUNTS_CPM_PER_PCI_L
 from radonlab.core.errors import RadonlabError
 from radonlab.core.units import BQ_M3_PER_PCI_L
 from radonlab.device.base import DeviceInfo, RadonUnit
 
-SENSITIVITY = 0.35
+SENSITIVITY = COUNTS_CPM_PER_PCI_L
 SLOT_MIN = 10
 
 

@@ -93,10 +93,12 @@ immer wahr. Falls du mit `-e` Plots erzeugt hast, prüfe die bitte.
 **Gerätewissen aus diesen Daten**
 
 - Rauschen über 25–3400 Bq/m³: Es wächst mit $\sqrt{C}$, die wirksame Empfindlichkeit liegt bei
-  rund **0,35 Impulsen/min je pCi/L** (0,29–0,42), nicht bei 0,5. Das ergibt etwa 1 Impuls in
-  10 min je 10 Bq/m³ und passt zu den Status-Dumps (9 Impulse bei 84, 7 bei 71 Bq/m³).
+  rund **0,35 Impulsen/min je pCi/L** (0,29–0,42), nicht bei 0,5. Sie gilt für die Unsicherheit.
+  Die Umrechnung der Impulse in Bq/m³ ist eine andere Zahl: 0,58, gemessen am Gerät am
+  17./18.12.2026 (Abschnitt 8). Die Werte streuen stärker, als die Zählung allein erklärt.
 - Die Residuen aufeinanderfolgender Stunden sind unkorreliert (0,01). Die Stundenwerte sind also
-  unabhängige Messungen und keine gleitenden Mittel. Das vereinfacht die Fit-Statistik.
+  unabhängige Messungen. Das Gerät bildet sie als Stundenmittel über nicht überlappende Stunden;
+  nur der angezeigte 10-Minuten-Wert ist ein gleitendes Mittel. Das vereinfacht die Fit-Statistik.
 
 **example-urlaub-gl.txt** sind die fehlenden Urlaubsdaten (143 Werte). Sie klären zwei Punkte
 der Prüfliste:
@@ -569,13 +571,61 @@ Meine Ergänzungen:
 ## 8. Risiken und Prüfliste am echten Gerät
 
 1. Zeitanker: Gehört der letzte Wert zum Auslesezeitpunkt, und passt die Laufzeit zur Anzahl?
-2. ~~Skalierung~~: erledigt, Modul und Export stimmen überein
+2. ~~Skalierung~~: erledigt; seit 18.12. auch die Rundung wie im Export (Abschnitt unten)
 3. ~~Sättigungswert~~: erledigt, 3696 Bq/m³
 4. Dauer des Historien-Downloads bei Tausenden Werten
 5. Mehrere Geräte nacheinander. Ist die Handy-App verbunden, kommt das Programm vermutlich nicht
    ans Gerät.
 6. `radoneye` 3.0.0 verlangt `bleak~=2.0.0`. Prüfe bitte, welche Version bei dir bisher lief,
    damit wir genau die getestete festschreiben.
+
+**Test am Gerät, 2026-12-17** (RD200 SN0489, Firmware V1.2.4, Protokoll V1; Debian 13,
+BlueZ 5.82, `radoneye` 3.0.0, `bleak` 2.0.0):
+
+- Suche, Status, Historie und Logger laufen. `bleak` 2.0.0 funktioniert (Punkt 6).
+- Historie: 3747 Werte in 392 s, 3748 in 426 s. Die alte Grenze von 300 s brach ab; jetzt 1800 s
+  (Punkt 4).
+- Ein Neustart löscht die Historie nicht, neue Stundenwerte werden angehängt. Der neue Wert kam bei
+  Laufzeit 60 min, der Anker „Ende“ stimmt also für die Werte seit dem Neustart. Ältere liegen um die
+  unbekannte Pause zu spät; der Hinweis sagt das jetzt (Punkt 1). Offen: Vergleich mit einem
+  offiziellen Export.
+- `counts_previous` gehört zum Intervall, das mit dem Vielfachen von 10 min Laufzeit endet.
+- Behoben: `--adapter` galt nur für die Suche; leere Fehlermeldung bei Zeitüberschreitung; der Logger
+  nahm die Uhrzeit vor statt nach dem Auslesen.
+- Nacht 17./18.12. (9 h, 50 Intervalle, eine gehaltene Verbindung, 0 Fehler, keine Lücke):
+  Der angezeigte Wert ist das gleitende Mittel der Impulse der letzten Stunde, alle 10 min erneuert
+  (in der ersten Stunde das Mittel seit dem Start). Der Stundenwert der Historie ist genau der
+  angezeigte Wert bei voller Stunde Laufzeit. Je Impuls in 10 min sind es 6,1 bis 6,7 Bq/m³, im Mittel
+  6,4, also etwa **0,58 Impulse/min je pCi/L** statt 0,35. Die Reihe „Impulse“ liegt damit etwa
+  1,65-fach zu hoch (Punkt 4). Die Anzahl der Impulse streut wie bei Poisson (Mittel 16,8, Varianz 18,7).
+  Der Anker „Ende“ stimmte auch am Morgen: letzter Wert bei Laufzeit 480 min.
+- Oberfläche am Gerät bedient: Suche, Status, Piepen, Einheit und Alarm funktionieren, zurückgelesen
+  und wiederhergestellt. Jeder Klick braucht 11 bis 30 s, weil jedes Mal neu verbunden wird.
+- Behoben: „Einstellungen …“ zeigte ohne vorherigen Status Standardwerte (Alarm aus, 300 Bq/m³);
+  ein OK hätte den Alarm im Gerät überschrieben.
+- Vermutung, noch zu bestätigen: Das Gerät piept bei jeder neuen Bluetooth-Verbindung. Der Logger
+  verbindet sich alle 2 min neu und würde dann ständig piepen; Abhilfe wäre, die Verbindung zu
+  halten (über Nacht im Versuch) oder nur einmal je 10-Minuten-Intervall abzufragen.
+- 18.12.: Empfindlichkeit in zwei Konstanten geteilt: `COUNTS_CPM_PER_PCI_L = 0,58` (Umrechnung
+  der Impulse: Reihe „Impulse“, Simulator) und `DEFAULT_SENSITIVITY_CPM_PER_PCI_L = 0,35`
+  (Unsicherheit, Fitgewichte, unverändert; das Rauschen der alten Historie ergibt 0,40). Die Doku
+  nennt alle Werte, die nur für dieses Gerät gelten (Seite „Geräte“).
+- 18.12.: Einheit und Alarm überstanden einige Minuten ohne Strom. Die Handy-App lud die Werte in
+  unter einer Minute und piepte beim Verbinden nicht.
+- 18.12., App-Export `RE22002040489_LogData_18.12.26.txt` (3762 Werte, ohne Meas-End): Reihenfolge
+  und Anzahl passen zu radonlab (3755 bis 5:10 Uhr, 6 bis zum Stromausfall, 1 nach dem Neustart um
+  10:51). Aber: Das Gerät speichert pCi/L × 100, die App rechnet `floor(roh · 0,37)` (3747 von 3747
+  gleich). `radoneye` rechnet `round(roh / 2,7)` und liegt bei 51 % der Werte 1 Bq/m³ höher, bei
+  hohen Werten bis etwa 0,1 % (Punkt 2 „Skalierung“ war darum nur fast erledigt).
+- 18.12., behoben: radonlab rechnet die Historie (Protokoll V1) jetzt wie die App, über
+  `parse_history_v1` statt der Funktion aus `radoneye`. Am Gerät geprüft: 3763 Werte, die ersten
+  3762 gleich wie im Export. Der Export um 12:37 hatte 3762 Werte; laut Anker endete der 3762. um
+  11:51, der 3763. um 12:51. Das passt.
+- 18.12., Hörtest: Verbinden, Status lesen und gleiche Einheit setzen piepen nicht. Es piepten drei
+  von vier Befehlen (Alarm setzen, Piep-Befehl, Einheit ändern, Einheit zurück); nach den notierten
+  Minuten Alarm, Piepen und erste Änderung. Liefe die Uhr eine Minute nach, wären es Piepen und
+  beide Änderungen. Für den Logger reicht: Verbinden piept nicht, er kann bleiben, wie er ist.
+- Offen: schnellerer Historien-Download (App unter 1 min, radonlab 7 min), mehrere Geräte.
 
 Sonstige Risiken: Ausgesparte Achsenbereiche in pyqtgraph sind Eigenbau (E3). Für Windows bin
 ich auf deine Tests angewiesen: Installation nach der Doku, `radonlab shortcut`, Oberfläche,

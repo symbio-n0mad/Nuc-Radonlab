@@ -32,9 +32,13 @@ geschrieben. :func:`read_live_log` liest die Datei als zwei Messreihen mit 10-Mi
 
 * den **Gerätewert** (``bq_m3``), wie ihn das Display zeigt, und
 * die **Konzentration aus den Impulsen** des Intervalls,
-  :math:`C = N \cdot 37 / (S \cdot 10\ \text{min})` mit :math:`S = 0{,}35` Impulsen/min je
-  pCi/L. Diese Werte sind voneinander unabhängig, aber stark verrauscht (bei 150 Bq/m³ etwa
-  14 Impulse, also ±27 %).
+  :math:`C = N \cdot 37 / (K \cdot 10\ \text{min})` mit dem Umrechnungsfaktor
+  :math:`K = 0{,}58` Impulsen/min je pCi/L (:data:`~radonlab.analysis.stats.COUNTS_CPM_PER_PCI_L`,
+  gemessen an einem RD200). Ein Impuls entspricht also etwa 6,4 Bq/m³. Diese Werte sind
+  voneinander unabhängig, aber stark verrauscht (bei 150 Bq/m³ etwa 23 Impulse, also ±21 %).
+
+Der Gerätewert ist dagegen das gleitende Mittel der Impulse der letzten Stunde; aufeinander
+folgende Gerätewerte teilen sich fünf Sechstel ihrer Impulse.
 """
 
 from __future__ import annotations
@@ -48,7 +52,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from radonlab.analysis.stats import DEFAULT_SENSITIVITY_CPM_PER_PCI_L
+from radonlab.analysis.stats import COUNTS_CPM_PER_PCI_L
 from radonlab.core.errors import FormatError, RadonlabError
 from radonlab.core.series import Series, TimeAnchor
 from radonlab.device.base import Backend, DeviceStatus
@@ -134,7 +138,9 @@ class LiveLogger:
         """Eine Abfrage. Liefert die neue Zeile oder ``None`` (kein neues Intervall, Fehler)."""
         try:
             async with self.backend.client(self.address) as client:
-                status = DeviceStatus(self.backend.now(), await client.status())
+                raw = await client.status()
+                # Erst nach dem Lesen: Über Bluetooth dauert der Status einige Sekunden.
+                status = DeviceStatus(self.backend.now(), raw)
         except RadonlabError as error:
             self.errors += 1
             self.on_error(str(error))
@@ -192,7 +198,7 @@ def is_live_log(text: str) -> bool:
 
 
 def read_live_log(text: str, name: str,
-                  sensitivity: float = DEFAULT_SENSITIVITY_CPM_PER_PCI_L) -> list[Series]:
+                  calibration: float = COUNTS_CPM_PER_PCI_L) -> list[Series]:
     """Liest eine Aufzeichnung als Gerätewert und Konzentration aus Impulsen (10 min).
 
     Raises:
@@ -215,7 +221,7 @@ def read_live_log(text: str, name: str,
             serial = line.split(":", 1)[1].strip()
     metadata = {"format": "radonlab-live", "serial": serial, "model": "RD200"}
     name = name.removeprefix("live_") or name
-    from_counts = counts * 37 / (sensitivity * SLOT_S / 60)
+    from_counts = counts * 37 / (calibration * SLOT_S / 60)
     return [
         Series(f"{name} live", device, SLOT_S, anchor=anchor, metadata=dict(metadata)),
         Series(f"{name} Impulse", from_counts, SLOT_S, anchor=anchor,

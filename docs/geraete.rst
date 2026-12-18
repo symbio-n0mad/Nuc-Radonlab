@@ -35,7 +35,9 @@ Andockfenster **Geräte** (links, neben „Messreihen“; Menü **Ansicht** blen
 * **Status:** aktueller Wert, Impulse, Mittelwerte, Laufzeit, geschätzter Start, Einstellungen.
 * **Historie laden:** alle Stundenwerte des Geräts als neue Reihe, mit Zeitanker (siehe unten).
   Eine Kopie im FTLAB-Format landet im Aufzeichnungsordner, damit die Rohdaten erhalten bleiben.
+* **Piepen:** lässt das Gerät piepen, etwa um es unter mehreren zu finden.
 * **Einstellungen:** Anzeigeeinheit und Alarm (Schwelle, Wiederholung 10 min, 1 h oder 6 h).
+  radonlab liest zuerst die jetzigen Werte aus und zeigt nach dem Übertragen, was im Gerät steht.
 * **Aufzeichnung starten/beenden:** schreibt die 10-Minuten-Werte fortlaufend in eine CSV-Datei
   und zeigt sie als zwei Reihen im Verlauf, die mit jedem neuen Wert wachsen. Mehrere Geräte
   lassen sich gleichzeitig aufzeichnen.
@@ -69,8 +71,15 @@ Zeitanker der Historie
 
 Das Gerät speichert Stundenwerte ohne Uhrzeit. Bekannt sind nur der Zeitpunkt des Auslesens und
 die Laufzeit des Geräts. Der letzte Stundenwert endet bei „Auslesezeit minus angefangene Stunde
-der Laufzeit“. Das ist der Zeitanker (Art „Ende“). Passt die Anzahl der Werte nicht zur
-Laufzeit, bekommt die Reihe einen Hinweis. Details: :mod:`radonlab.device.service`.
+der Laufzeit“. Das ist der Zeitanker (Art „Ende“).
+
+**Nach einem Neustart** zählt die Laufzeit wieder ab null, die alten Stundenwerte bleiben aber im
+Gerät, und neue kommen dahinter. Wie lange das Gerät aus war, weiß niemand. Die Uhrzeiten der
+älteren Werte liegen dann um diese Pause zu spät; radonlab weist darauf hin. Wer genaue Uhrzeiten
+braucht, lädt die Historie, **bevor** das Gerät vom Strom kommt.
+
+Das Laden dauert etwa 0,1 s je Stundenwert: 5 Monate brauchen 6 bis 7 Minuten, ein Jahr etwa eine
+Viertelstunde. Details: :mod:`radonlab.device.service`.
 
 Die Live-Aufzeichnung
 ---------------------
@@ -80,12 +89,13 @@ ab und schreibt jeden neuen 10-Minuten-Wert in eine Zeile. Die kurze Verbindung 
 weitere Geräte. Aus der Datei entstehen zwei Reihen:
 
 ``… live``
-   Der Wert, den das Display zeigt. Er ist geglättet; wie genau, ist nicht bekannt (siehe
-   Prüfliste).
+   Der Wert, den das Display zeigt: das gleitende Mittel der Impulse der letzten Stunde.
+   Aufeinander folgende Werte teilen sich darum fünf Sechstel ihrer Impulse und sind nicht
+   unabhängig.
 ``… Impulse``
-   Die Konzentration aus den Impulsen des 10-Minuten-Intervalls. Diese Werte sind unabhängig
-   voneinander und zeigen schnelle Änderungen wie eine Stoßlüftung, sind aber stark verrauscht
-   (bei 150 Bq/m³ etwa ±27 %).
+   Die Konzentration aus den Impulsen des 10-Minuten-Intervalls (ein Impuls ≈ 6,4 Bq/m³, siehe
+   unten). Diese Werte sind unabhängig voneinander und zeigen schnelle Änderungen wie eine
+   Stoßlüftung, sind aber stark verrauscht (bei 150 Bq/m³ etwa ±21 %).
 
 Geht eine Abfrage schief, etwa weil das Gerät außer Reichweite ist, versucht der Logger es
 weiter; fehlende Intervalle bleiben Lücken. Eine unterbrochene Aufzeichnung setzt er in derselben
@@ -95,26 +105,84 @@ Datei fort. Startet das Gerät neu, steht ein Hinweis in der Datei. Format und A
 Der Simulator
 -------------
 
-Simulierte Geräte zählen Impulse nach der Poisson-Statistik des RD200 (0,35 Impulse/min je
-pCi/L), bilden daraus Stundenwerte und den aktuellen Wert und begrenzen bei 3696 Bq/m³. Der
+Simulierte Geräte zählen Impulse nach der Poisson-Statistik des RD200 (Umrechnungsfaktor 0,58
+Impulse/min je pCi/L, siehe unten), bilden daraus Stundenwerte und den aktuellen Wert und begrenzen bei 3696 Bq/m³. Der
 wahre Verlauf hat einen Tagesgang, auf Wunsch mit Stoßlüften. Damit lassen sich alle
 Auswertungen der Live-Daten vorführen, etwa die Lüftungserkennung. Details:
 :mod:`radonlab.device.simulator`.
 
+Werte, die für ein bestimmtes Gerät gelten
+------------------------------------------
+
+Einige Zahlen in radonlab sind am RD200 **SN0489** (Firmware V1.2.4, Bluetooth-Protokoll V1)
+gemessen und nicht vom Hersteller angegeben. Für dieses Gerät sind sie gut belegt. Ein anderes
+Gerät, auch ein anderes RD200, kann anders kalibriert sein oder eine andere Firmware haben.
+**Kommt ein neues Gerät dazu, diese Werte prüfen** (wie, steht jeweils dabei).
+
+.. list-table::
+   :header-rows: 1
+   :widths: 28 22 50
+
+   * - Größe
+     - Wert
+     - Herkunft und Prüfung
+   * - Umrechnungsfaktor der Impulse
+       (:data:`~radonlab.analysis.stats.COUNTS_CPM_PER_PCI_L`)
+     - 0,58 Impulse/min je pCi/L, also 6,4 Bq/m³ je Impuls in 10 min
+     - Nacht 17./18.12.2026: Jeder Stundenwert geteilt durch das Mittel der sechs Impulszahlen
+       dieser Stunde ergab 6,1 bis 6,7 Bq/m³. Prüfen: eine Nacht mit ``radonlab device log``
+       aufzeichnen, danach die Historie laden und genauso vergleichen. Wirkt nur auf die Reihe
+       „Impulse“ der Live-Aufzeichnung und auf den Simulator.
+   * - Wirksame Empfindlichkeit
+       (:data:`~radonlab.analysis.stats.DEFAULT_SENSITIVITY_CPM_PER_PCI_L`)
+     - 0,35 Impulse/min je pCi/L
+     - Aus dem Rauschen der Stundenwerte einer Fass-Messung (0,29 bis 0,42), die alte Historie
+       ergab 0,40. Bestimmt die Messunsicherheit, die Fitgewichte und die Lüftungserkennung (siehe
+       :doc:`kennzahlen`). Prüfen: Rauschen einer längeren Messung bei gleichbleibender
+       Konzentration.
+   * - Glättung des angezeigten Werts
+     - gleitendes Mittel über 1 h, alle 10 min neu
+     - In der ersten Stunde nach dem Einschalten: Mittel seit dem Start. Der Stundenwert der
+       Historie ist der angezeigte Wert bei voller Stunde Laufzeit.
+   * - Dauer des Historien-Downloads
+     - etwa 0,1 s je Stundenwert
+     - 3747 Werte in 392 s. Die Handy-App holt die Werte in unter einer Minute, radonlab ist also
+       langsamer als nötig.
+   * - Neustart
+     - Historie bleibt, Einstellungen bleiben
+     - Neue Stundenwerte werden angehängt, die Laufzeit beginnt bei null (siehe Zeitanker).
+       Einheit und Alarm überstanden einige Minuten ohne Strom.
+   * - Umrechnung der Historie
+     - Rohwert r in pCi/L × 100, ⌊0,37 · r⌋ Bq/m³
+     - Wie die Handy-App, am Export vom 18.12.2026 geprüft (alle 3762 Werte gleich). Gilt für das
+       Protokoll V1 (:func:`radonlab.device.bluetooth.parse_history_v1`).
+   * - Piepen
+     - nur bei Befehlen
+     - Verbinden und Status lesen piepen nicht, ebenso das Laden der Historie und die
+       Live-Aufzeichnung. Es piepen der Piep-Befehl und Einstellungen.
+   * - Sättigung
+     - 3696 Bq/m³
+     - Höchster Wert in den eigenen Messungen (:mod:`radonlab.analysis.saturation`).
+
+Warum zwei Empfindlichkeiten? Der Umrechnungsfaktor sagt, wie viele Bq/m³ ein Impuls bedeutet.
+Die wirksame Empfindlichkeit sagt, wie stark die Werte tatsächlich streuen. Sie streuen mehr, als
+die reine Zählung erklärt, etwa durch echte kurze Schwankungen und weil ein Radon-Atom über Po-218
+und Po-214 mehrere Impulse auslösen kann. Mit dem Umrechnungsfaktor würde radonlab die
+Unsicherheit unterschätzen.
+
 Prüfliste am echten Gerät
 -------------------------
 
-Diese Punkte lassen sich nur am Gerät klären. Die Ergebnisse gehören in ``PLAN.md``.
+Diese Punkte lassen sich nur am Gerät klären. Die Ergebnisse stehen in ``PLAN.md``, Abschnitt 8.
+Geprüft am 17. und 18.12.2026 mit dem RD200 SN0489.
 
-1. **Zeitanker:** Historie laden und mit einem offiziellen Export vergleichen. Liegt das Ende
-   richtig? Passt die Anzahl der Werte zur Laufzeit?
-2. **Dauer des Historien-Downloads** bei Tausenden Werten. radonlab wartet bis zu 5 Minuten.
-3. **Mehrere Geräte** gleichzeitig aufzeichnen; und was passiert, wenn die Handy-App dazwischen
-   verbunden ist.
-4. **Aktueller Wert:** Wie glättet das Gerät? Dazu eine Live-Aufzeichnung über einige Stunden
-   mit den Stundenwerten der Historie vergleichen.
-5. **Impulse:** Gehören ``counts_previous`` zu genau dem Intervall, das mit dem Wechsel der
-   Laufzeit auf ein Vielfaches von 10 Minuten endet?
-6. **Einstellungen:** Kommen Einheit und Alarm am Gerät an und bleiben sie nach einem Neustart?
-7. **Version von bleak:** ``radoneye`` 3.0.0 verlangt ``bleak~=2.0.0``. Welche Version lief bei
-   dir bisher? Dann schreiben wir genau die fest.
+1. **Zeitanker:** erledigt. Das Ende stimmt für die Werte seit dem letzten Neustart; Anzahl und
+   Zeitpunkt passen zu einem App-Export (der selbst keine Endzeit enthält).
+2. **Dauer des Historien-Downloads:** erledigt, siehe oben. radonlab wartet bis zu 30 Minuten.
+3. **Mehrere Geräte** gleichzeitig aufzeichnen: offen (nur ein Gerät vorhanden). Die Handy-App
+   kommt ans Gerät, sobald radonlab getrennt hat.
+4. **Aktueller Wert:** erledigt, gleitendes Mittel über eine Stunde (siehe oben).
+5. **Impulse:** erledigt. ``counts_previous`` gehört zu dem Intervall, das beim Wechsel der
+   Laufzeit auf ein Vielfaches von 10 Minuten endet.
+6. **Einstellungen:** erledigt. Einheit und Alarm kommen an und überstehen einen Neustart.
+7. **Version von bleak:** erledigt, ``bleak`` 2.0.0 mit BlueZ 5.82 (Debian 13).

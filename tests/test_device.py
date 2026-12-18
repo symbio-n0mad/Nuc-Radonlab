@@ -67,7 +67,10 @@ def test_history_anchor_notes_mismatch():
     anchor, note = history_anchor(10, status)
     assert anchor.kind == "end" and note is None
     _, note = history_anchor(50, status)
+    assert "nur etwa 10 stammen aus der laufenden Messung" in note
     assert "Zeitanker prüfen" in note
+    _, note = history_anchor(3, status)
+    assert "ließe 10 erwarten" in note
 
 
 def test_ftlab_round_trip(tmp_path):
@@ -157,6 +160,29 @@ def test_logger_notes_device_restart(tmp_path):
     assert "Neustart" in (tmp_path / "live.csv").read_text()
 
 
+def test_logger_takes_time_after_slow_read(tmp_path):
+    sim = backend(1)
+    device = sim.devices[0]
+    original = sim.client
+
+    def slow_client(address):
+        client = original(address)
+        read = client.status
+
+        async def status():
+            sim.clock.advance(90)  # langsame Bluetooth-Verbindung
+            return await read()
+
+        client.status = status
+        return client
+
+    sim.client = slow_client
+    logger = LiveLogger(sim, device.info.address, tmp_path / "live.csv")
+    record = run(logger.poll_once())
+    now = sim.now()
+    assert record.time == (now - pd.Timedelta(minutes=record.uptime_min % 10)).floor("min")
+
+
 def test_logger_run_stops_after_duration(tmp_path):
     sim = backend(1)
     address = sim.devices[0].info.address
@@ -184,6 +210,96 @@ def test_bluetooth_without_module_gives_hint(monkeypatch):
     monkeypatch.setattr(builtins, "__import__", fake_import)
     with pytest.raises(RadonlabError, match="radonlab\\[device\\]"):
         run(BluetoothBackend().discover(1))
+
+
+def test_bluetooth_passes_adapter_and_names_timeout(monkeypatch):
+    from types import SimpleNamespace
+
+    from radonlab.device import bluetooth
+
+    seen = {}
+
+    class FakeClient:
+        def __init__(self, address, **options):
+            seen.update(options)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def status(self):
+            return {"uptime_minutes": 60, "latest_bq_m3": 1}
+
+        async def history(self):
+            raise TimeoutError
+
+        @property
+        def client(self):  # BleakClient ohne Dienst des Protokolls V1
+            from types import SimpleNamespace
+
+            return SimpleNamespace(services=SimpleNamespace(get_service=lambda uuid: None))
+
+    monkeypatch.setattr(bluetooth, "_module", lambda: SimpleNamespace(RadonEyeClient=FakeClient))
+    with pytest.raises(RadonlabError, match="Zeitüberschreitung"):
+        run(read_history(bluetooth.BluetoothBackend("hci1"), "AA"))
+    assert seen["adapter"] == "hci1"
+    # Ein Jahr Stundenwerte bei gemessenen 0,105 s je Wert muss hineinpassen.
+    assert seen["history_read_timeout"] > 8760 * 0.105
+
+
+def test_v1_history_rounds_like_the_app():
+    import struct
+
+    from radonlab.device.bluetooth import parse_history_v1
+
+    # Rohwerte in pCi/L × 100 und die Werte im Export der Handy-App vom 18.12.2026
+    raw = [175, 175, 137, 220, 163, 9989]
+    data = struct.pack(f"<{len(raw)}H", *raw) + b"\x8f\x02"  # Rest der letzten Nachricht
+    history = parse_history_v1(data, len(raw))
+    assert history["values_bq_m3"] == [64, 64, 50, 81, 60, 3695]
+    assert history["values_pci_l"][0] == 1.75
+
+
+@pytest.mark.parametrize("stale", [0, 2])
+def test_history_v1_keeps_status_notification_and_rounds_like_the_app(stale):
+    """Alte Nachrichten eines abgebrochenen Downloads (``stale``) kommen vorn und fallen weg."""
+    import struct
+
+    from radonlab.device import bluetooth
+
+    raw = list(range(100, 125))  # 25 Werte: drei Nachrichten, die letzte nur halb gefüllt
+
+    class FakeBleak:
+        def __init__(self):
+            self.handlers, self.log = {}, []
+
+        async def start_notify(self, uuid, handler):
+            self.handlers[uuid] = handler
+            self.log.append(("an", uuid))
+
+        async def stop_notify(self, uuid):
+            self.handlers.pop(uuid)
+            self.log.append(("aus", uuid))
+
+        async def write_gatt_char(self, uuid, command):
+            if command[0] == bluetooth.V1_HISTORY_SIZE:
+                self.handlers[bluetooth.V1_STATUS](None, bytearray([0xE8, 0x0B, 25, 0]))
+            elif command[0] == bluetooth.V1_HISTORY_DATA:
+                assert bluetooth.V1_STATUS in self.handlers  # bleibt an: doppelt so schnell
+                payload = struct.pack("<30H", *raw, *[999] * 5)
+                for _ in range(stale):
+                    self.handlers[bluetooth.V1_HISTORY](None, bytearray(struct.pack("<10H",
+                                                                                   *[7] * 10)))
+                for start in range(0, 60, 20):
+                    self.handlers[bluetooth.V1_HISTORY](None, bytearray(payload[start:start + 20]))
+
+    fake = FakeBleak()
+    history = run(bluetooth.history_v1(fake, timeout=1, idle_s=0.05))
+    assert history["values_bq_m3"] == [value * 37 // 100 for value in raw]
+    assert len(history["values_pci_l"]) == 25
+    assert ("aus", bluetooth.V1_STATUS) == fake.log[-1]
 
 
 def test_cli_device_commands(tmp_path, capsys):

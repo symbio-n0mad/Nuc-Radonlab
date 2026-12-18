@@ -60,9 +60,19 @@ Zählstatistik
 -------------
 
 Die Messunsicherheit eines Einzelwerts schätzt :func:`radonlab.analysis.stats.counting_sigma`.
-Die Empfindlichkeit von 0,35 Impulsen/min je pCi/L wurde aus dem Rauschen der Messung
-``HWZ-hermetisch-Fass.txt`` bestimmt. Sie entspricht rund einem Impuls in 10 Minuten je
-10 Bq/m³.
+Sie nimmt die **wirksame Empfindlichkeit** von 0,35 Impulsen/min je pCi/L, bestimmt aus dem
+Rauschen der Messung ``HWZ-hermetisch-Fass.txt``. Dieselbe Zahl gewichtet die Fits und steckt in
+der Lüftungserkennung.
+
+Das ist **nicht** der Faktor, mit dem das Gerät Impulse in Bq/m³ umrechnet. Der liegt bei 0,58
+Impulsen/min je pCi/L, ein Impuls in 10 Minuten entspricht also 6,4 Bq/m³. Die Messwerte streuen
+aber stärker, als diese Zählung allein erklärt. Für die Unsicherheit zählt die tatsächliche
+Streuung, darum die kleinere Zahl. Für Stundenwerte und Exporte rechnet radonlab nichts um, das
+Gerät liefert sie fertig in Bq/m³.
+
+Beide Zahlen sind an einem einzigen Gerät gemessen (RD200 SN0489). Bei einem anderen Gerät
+sollten sie geprüft werden, siehe :doc:`geraete` („Werte, die für ein bestimmtes Gerät
+gelten“).
 
 Korrelationszeit
 ----------------

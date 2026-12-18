@@ -17,9 +17,17 @@ from radonlab.analysis.periods import annual_mean_estimate
 from radonlab.core.errors import RadonlabError
 from radonlab.core.series import DEFAULT_TZ, Flag, Series
 
-#: Impulse pro Minute je pCi/L. Gemessen am Rauschen von ``HWZ-hermetisch-Fass.txt`` zwischen 25
-#: und 3400 Bq/m³ (Einzelbereiche 0,29 bis 0,42). Das passt zu den Status-Ausgaben des Geräts.
+#: Wirksame Empfindlichkeit für die Messunsicherheit, in Impulsen pro Minute je pCi/L. Gemessen am
+#: Rauschen von ``HWZ-hermetisch-Fass.txt`` zwischen 25 und 3400 Bq/m³ (Einzelbereiche 0,29 bis
+#: 0,42); das Rauschen der 3747 Stundenwerte vom 17.12.2026 ergibt 0,40. Sie ist kleiner als
+#: :data:`COUNTS_CPM_PER_PCI_L`, weil die Werte stärker streuen, als die Zählung allein erklärt.
+#: Gilt für das RD200 SN0489 (siehe Doku, Seite „Geräte“).
 DEFAULT_SENSITIVITY_CPM_PER_PCI_L = 0.35
+#: Umrechnung der Impulse in eine Konzentration, in Impulsen pro Minute je pCi/L: ein Impuls in
+#: 10 Minuten entspricht 37 / (0,58 · 10) ≈ 6,4 Bq/m³. Gemessen am 17./18.12.2026 am RD200 SN0489
+#: (Stundenwerte gegen Impulse, 6,1 bis 6,7 Bq/m³ je Impuls). Nur für Impulse, nicht für die
+#: Unsicherheit.
+COUNTS_CPM_PER_PCI_L = 0.58
 NIGHT_HOURS = (22, 6)
 #: Durchläufe des Rotationstests für Tages- und Wochengang in der Übersicht.
 SUMMARY_PERMUTATIONS = 199
@@ -108,7 +116,9 @@ def counting_sigma(
     Args:
         concentration: Konzentration in Bq/m³.
         step_h: Messzeit je Wert in Stunden.
-        sensitivity: Empfindlichkeit :math:`S`.
+        sensitivity: Wirksame Empfindlichkeit :math:`S` (Standard
+            :data:`DEFAULT_SENSITIVITY_CPM_PER_PCI_L`, nicht der Umrechnungsfaktor
+            :data:`COUNTS_CPM_PER_PCI_L`).
     """
     minutes = step_h * 60.0
     return np.sqrt(37.0 * np.asarray(concentration, dtype=float) / (sensitivity * minutes))

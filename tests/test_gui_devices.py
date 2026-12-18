@@ -9,6 +9,7 @@ pytest.importorskip("pytestqt")
 from PySide6.QtCore import QSettings  # noqa: E402
 
 from radonlab.device.simulator import SimClock, SimulatorBackend, demo_devices  # noqa: E402
+from radonlab.gui.devices import SettingsDialog  # noqa: E402
 from radonlab.gui.main_window import MainWindow  # noqa: E402
 from radonlab.gui.settings import Settings  # noqa: E402
 
@@ -43,6 +44,37 @@ def test_scan_status_history(qtbot, window):
     series = window.workspace.entries()[0].series
     assert len(series) >= 72 and series.anchor is not None
     assert series.source.exists() and series.source.suffix == ".txt"
+
+
+def test_settings_start_from_device_values(qtbot, window, monkeypatch):
+    """Ohne vorherigen Status darf der Dialog den Alarm nicht mit Standardwerten überschreiben."""
+    panel = window.device_panel
+    panel.scan()
+    qtbot.waitUntil(lambda: panel.list.count() == 2, timeout=TIMEOUT)
+    address = panel.selected()
+    client = panel._backend().client(address)
+
+    async def prepare():
+        async with client:
+            await client.set_alarm(True, 870, "bq/m3", 360)
+
+    ready = []
+    panel.runner.submit(prepare(), ready.append)
+    qtbot.waitUntil(lambda: bool(ready), timeout=TIMEOUT)
+
+    def accept(dialog):
+        assert dialog.enabled.isChecked() and dialog.interval.currentData() == 360
+        dialog.unit.setCurrentIndex(dialog.unit.findData("pci/l"))
+        return SettingsDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(SettingsDialog, "exec", accept)
+    panel.edit_settings()
+    qtbot.waitUntil(lambda: "Einstellungen übertragen" in panel.output.toPlainText(),
+                    timeout=TIMEOUT)
+    status = panel.statuses[address]
+    assert status["display_unit"] == "pci/l" and status["alarm_enabled"]
+    assert status["alarm_level_bq_m3"] == pytest.approx(870, abs=1)
+    assert status["alarm_interval_minutes"] == 360
 
 
 def test_live_recording_updates_workspace(qtbot, window):

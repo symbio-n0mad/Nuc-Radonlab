@@ -14,9 +14,11 @@ entsteht jeweils nach einer vollen Stunde Laufzeit; der letzte endet also bei
 Das ist der Zeitanker (Art „Ende“), auf die Minute genau. Bei einer Urlaubsmessung kam der erste
 Wert etwa 1,5 h nach dem Start; darum ist das Ende verlässlicher als der Start.
 
-Passt die Anzahl der Werte :math:`n` nicht zur Laufzeit (mehr als zwei Werte Unterschied zu
-:math:`\lfloor u/60 \rfloor`), stammen Historie und Laufzeit vielleicht aus verschiedenen
-Messungen. Der Anker wird dann trotzdem gesetzt, die Reihe bekommt aber einen Hinweis.
+Ein Neustart setzt nur die Laufzeit zurück, nicht die Historie: Das Gerät hängt neue Werte an die
+alten an (am RD200 geprüft, Firmware V1.2.4). Hat die Historie deutlich mehr als
+:math:`\lfloor u/60 \rfloor` Werte, gilt der Anker nur für die Werte seit dem Neustart. Die älteren
+liegen um die unbekannte Pause früher als angezeigt. Die Reihe bekommt dann einen Hinweis, ebenso
+wenn Werte fehlen (Toleranz: zwei Werte).
 
 Speichern
 ---------
@@ -47,7 +49,13 @@ def history_anchor(count: int, status: DeviceStatus) -> tuple[TimeAnchor, str | 
     end = (status.read_at - pd.Timedelta(minutes=status.uptime_minutes % 60)).floor("min")
     expected = status.uptime_minutes // 60
     note = None
-    if abs(count - expected) > TOLERANCE:
+    if count - expected > TOLERANCE:
+        note = (f"Die Historie hat {count} Werte, aber nur etwa {expected} stammen aus der "
+                f"laufenden Messung (Laufzeit {status.uptime_minutes} min). Das Gerät behält "
+                "ältere Werte über einen Neustart; wie lange es davor aus war, ist unbekannt. "
+                "Die Uhrzeiten der älteren Werte liegen darum um diese Pause zu spät. "
+                "Zeitanker prüfen.")
+    elif expected - count > TOLERANCE:
         note = (f"Die Historie hat {count} Werte, die Laufzeit von {status.uptime_minutes} min "
                 f"ließe {expected} erwarten. Zeitanker prüfen.")
     return TimeAnchor("end", end), note
@@ -108,6 +116,16 @@ async def set_alarm(backend: Backend, address: str, enabled: bool, level: float,
                     unit: RadonUnit, interval: int) -> None:
     async with backend.client(address) as client:
         await client.set_alarm(enabled, level, unit, interval)
+
+
+async def apply_settings(backend: Backend, address: str, unit: RadonUnit, enabled: bool,
+                         level: float, interval: int) -> DeviceStatus:
+    """Setzt Einheit und Alarm (Schwelle in Bq/m³) und liest den Status zur Kontrolle zurück."""
+    async with backend.client(address) as client:
+        await client.set_unit(unit)
+        await client.set_alarm(enabled, level, "bq/m3", interval)
+        raw = await client.status()
+        return DeviceStatus(backend.now(), raw)
 
 
 def write_ftlab(series: Series, path: str | Path, tz: str = DEFAULT_TZ) -> Path:
