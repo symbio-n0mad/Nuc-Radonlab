@@ -40,7 +40,7 @@ Thoron
 ------
 
 Bleibt eine Quelle mit Thoron (Rn-220) im Gefäß, ist Thoron selbst nach Minuten im Gleichgewicht;
-dieser Anteil steckt im Anfangswert. Sein langlebigstes Folgeprodukt Pb-212 (10,64 h) wächst
+dieser Anteil steckt im Anfangswert. Sein langlebigstes Folgeprodukt Pb-212 (gut 10 h) wächst
 dagegen mit
 
 .. math::
@@ -103,7 +103,7 @@ from radonlab.analysis.saturation import RD200_LIMIT_BQ_M3
 from radonlab.analysis.stats import DEFAULT_SENSITIVITY_CPM_PER_PCI_L
 from radonlab.core.errors import RadonlabError
 from radonlab.core.series import Flag, Series
-from radonlab.physics.constants import PB212_HALF_LIFE_H, PB212_LAMBDA, RN222_LAMBDA
+from radonlab.physics import constants
 from radonlab.physics.decay import (
     DEFAULT_GUARD_H,
     MIN_POINTS,
@@ -111,6 +111,7 @@ from radonlab.physics.decay import (
     Check,
     chi2_check,
     model_sigma,
+    pb212_text,
     progeny_check,
     residual_check,
     runs_z,
@@ -192,7 +193,7 @@ class BuildupResult:
         """Fitkurve zu beliebigen Zeiten (Stunden seit Messbeginn)."""
         dt = np.asarray(t, dtype=float) - self.start_h
         return (self.c_inf + (self.c0 - self.c_inf) * np.exp(-self.rate * dt)
-                + self.thoron_amplitude * (1 - np.exp(-PB212_LAMBDA * dt)))
+                + self.thoron_amplitude * (1 - np.exp(-constants.PB212_LAMBDA * dt)))
 
 
 @dataclass
@@ -233,14 +234,14 @@ class _Model:
     def __call__(self, dt, *params):
         c0, cinf, rate, thoron = self.unpack(params)
         return (cinf + (c0 - cinf) * np.exp(-rate * dt)
-                + thoron * (1 - np.exp(-PB212_LAMBDA * dt)))
+                + thoron * (1 - np.exp(-constants.PB212_LAMBDA * dt)))
 
     def basis(self, dt: np.ndarray, rate: float) -> np.ndarray:
         """Spalten des linearen Problems bei fester Rate: c0, cinf und gegebenenfalls a."""
         decay = np.exp(-rate * dt)
-        columns = [decay, 1 - decay + self.factor * (1 - np.exp(-PB212_LAMBDA * dt))]
+        columns = [decay, 1 - decay + self.factor * (1 - np.exp(-constants.PB212_LAMBDA * dt))]
         if self.mode == "unknown":
-            columns.append(1 - np.exp(-PB212_LAMBDA * dt))
+            columns.append(1 - np.exp(-constants.PB212_LAMBDA * dt))
         return np.column_stack(columns)
 
 
@@ -380,13 +381,13 @@ def source_from_buildup(result: BuildupResult, ambient: float | None = None,
     ca = 0.0 if ambient is None else float(ambient)
     rate, sigma = result.rate, result.rate_total_sigma
     excess = result.c_inf - ca
-    source = rate * excess + RN222_LAMBDA * ca
+    source = rate * excess + constants.RN222_LAMBDA * ca
     # Fehlerfortpflanzung mit der Kovarianz von Rate und Endwert; die Fensterunsicherheit
     # steckt in der Gesamtunsicherheit der Rate.
     variance = (excess * sigma) ** 2 + (rate * result.c_inf_sigma) ** 2 \
         + 2 * rate * excess * result.cov_rate_cinf
     return SourceResult(
-        exchange=rate - RN222_LAMBDA,
+        exchange=rate - constants.RN222_LAMBDA,
         exchange_sigma=sigma,
         source_per_volume=float(source),
         source_sigma=float(math.sqrt(max(variance, 0.0))),
@@ -399,11 +400,12 @@ def source_from_buildup(result: BuildupResult, ambient: float | None = None,
 def _thoron_check(series: Series, result: BuildupResult, options: BuildupOptions) -> Check:
     if options.thoron != "none":
         return Check("thoron", "ok", "Thoron-Anteil wird im Modell berücksichtigt.")
-    if result.end_h - result.start_h < 2 * PB212_HALF_LIFE_H:
+    if result.end_h - result.start_h < 2 * constants.PB212_HALF_LIFE_H:
         return Check(
             "thoron", "untestable",
-            f"Das Fenster ist kürzer als zwei Pb-212-Halbwertszeiten ({2 * PB212_HALF_LIFE_H:.0f}"
-            " h). Ein Thoron-Anteil wäre vom Anstieg nicht zu trennen: nicht prüfbar.",
+            "Das Fenster ist kürzer als zwei Pb-212-Halbwertszeiten "
+            f"({2 * constants.PB212_HALF_LIFE_H:.0f} h). Ein Thoron-Anteil wäre vom Anstieg "
+            "nicht zu trennen: nicht prüfbar.",
         )
     alternative_options = BuildupOptions(**{**options.__dict__, "thoron": "unknown",
                                             "start_h": result.start_h, "end_h": result.end_h})
@@ -418,7 +420,7 @@ def _thoron_check(series: Series, result: BuildupResult, options: BuildupOptions
     if aic_simple - aic_thoron > 10 and significant:
         return Check(
             "thoron", "warning",
-            f"Eine mit {PB212_HALF_LIFE_H} h anwachsende Komponente passt deutlich besser "
+            f"Eine mit {pb212_text()} anwachsende Komponente passt deutlich besser "
             f"(Amplitude {alternative.thoron_amplitude:.0f} Bq/m³). Das spricht für Thoron in "
             "der Quelle.",
         )
@@ -430,7 +432,7 @@ def _checks(series: Series, result: BuildupResult, options: BuildupOptions) -> l
     chi2 = chi2_check(result.chi2_red)
     if chi2 is not None:
         checks.append(chi2)
-    if result.rate + 2 * result.rate_total_sigma < RN222_LAMBDA:
+    if result.rate + 2 * result.rate_total_sigma < constants.RN222_LAMBDA:
         checks.append(Check(
             "rate", "warning",
             "Der Anstieg ist langsamer, als es der Zerfall von Radon allein erlaubt. Die Quelle "

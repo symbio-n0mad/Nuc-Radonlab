@@ -44,6 +44,7 @@ from radonlab.io.dwd import find_stations
 from radonlab.io.loader import load_many, looks_like_table, read_text
 from radonlab.io.session import SUFFIX, Session, event_tuples, load_session, read_events_csv
 from radonlab.io.table import detect_profile, load_profile
+from radonlab.physics import nuclides
 from radonlab.plotting.spec import correlation_spec, matrix_spec, stacked_timeseries_spec
 from radonlab.report import ReportInput, write_report
 
@@ -63,10 +64,15 @@ def _duration(text: str) -> float:
         raise argparse.ArgumentTypeError(str(error)) from None
 
 
+NUCDB_HELP = "Andere Nukliddatenbank verwenden (Standard: automatisch, siehe Befehl nucdb)"
+
+
 def _build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("files", nargs="+", type=Path,
                         help="Messdateien oder Sitzungen (.rdeproj)")
+    common.add_argument("--nucdb", type=Path, metavar="ORDNER", default=argparse.SUPPRESS,
+                        help=NUCDB_HELP)
     common.add_argument("--events", type=Path, metavar="CSV",
                         help="Ereignis-Tagebuch als CSV (start,end,category,text)")
     sensors = common.add_argument_group("Sensoren und Wetter")
@@ -125,6 +131,7 @@ def _build_parser() -> argparse.ArgumentParser:
         prog="radonlab", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument("--nucdb", type=Path, metavar="ORDNER", help=NUCDB_HELP)
     commands = parser.add_subparsers(dest="command", required=True)
 
     info = commands.add_parser("info", parents=[common], help="Kennzahlen ausgeben")
@@ -249,6 +256,11 @@ def _build_parser() -> argparse.ArgumentParser:
 
     add_commands(commands, common, output)
     add_device_command(commands)
+    nucdb = commands.add_parser("nucdb", help="Zeigen, welche Nukliddatenbank geladen ist")
+    nucdb.add_argument("--nucdb", type=Path, metavar="ORDNER", default=argparse.SUPPRESS,
+                       help=NUCDB_HELP)
+    nucdb.add_argument("--lang", choices=["de", "en"], default="de", help="Sprache der Ausgabe")
+
     shortcut = commands.add_parser("shortcut", help="Eintrag im Startmenü für die Oberfläche")
     shortcut.add_argument("--remove", action="store_true", help="Eintrag wieder entfernen")
 
@@ -437,6 +449,10 @@ def _run_report(args: argparse.Namespace, series_list: list[Series]) -> None:
     print(write_report(report, unique_path(target)))
 
 
+def _run_nucdb(args: argparse.Namespace) -> None:
+    print(nuclides.describe(args.lang))
+
+
 def _run_shortcut(args: argparse.Namespace) -> None:
     from radonlab import shortcut
 
@@ -466,7 +482,10 @@ def main(argv: list[str] | None = None) -> int:
     """Einstiegspunkt. Gibt den Exit-Code zurück: 0 ist Erfolg, 1 ein Fehler."""
     safe_console()
     STANDALONE.setdefault("shortcut", _run_shortcut)
+    STANDALONE.setdefault("nucdb", _run_nucdb)
     args = _build_parser().parse_args(argv)
+    if getattr(args, "nucdb", None):
+        nuclides.configure(args.nucdb)
     if args.command in STANDALONE or args.command == "device":
         return run_standalone(args)
     try:

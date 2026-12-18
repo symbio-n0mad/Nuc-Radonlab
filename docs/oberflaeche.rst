@@ -109,7 +109,8 @@ Gebäudemittel mehrerer Räume und Kalibrierkurve aus einer Leck-Reihe (siehe :d
 :doc:`physik`).
 
 Im Menü **Ansicht**: Einheit (Bq/m³ oder pCi/L), Farbschema (wie System, hell, dunkel), Sprache
-(Deutsch, Englisch) und die Grenzwertlinien. Die Einstellungen und die Fensteraufteilung bleiben
+(Deutsch, Englisch), die Grenzwertlinien und die Nukliddatenbank (siehe
+:ref:`physik-nukliddaten`). Die Einstellungen und die Fensteraufteilung bleiben
 beim nächsten Start erhalten.
 
 Dokumentation

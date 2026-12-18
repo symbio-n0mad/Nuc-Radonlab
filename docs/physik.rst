@@ -6,7 +6,8 @@ Der Abklingversuch
 
 Radonhaltige Luft wird mit dem Messgerät in ein dicht verschlossenes Gefäß gegeben, ohne
 Radonquelle. Wäre das Gefäß vollkommen dicht, fiele die Konzentration nur durch den radioaktiven
-Zerfall, mit der Halbwertszeit von Radon-222 von 3,8235 Tagen (91,76 h). Jedes Leck lässt die
+Zerfall, mit der Halbwertszeit von Radon-222 (3,8232 Tage oder 91,76 h laut DDEP, siehe
+:ref:`physik-nukliddaten`). Jedes Leck lässt die
 Konzentration schneller fallen. Aus der gemessenen, *scheinbaren* Halbwertszeit lässt sich darum
 die Dichtigkeit des Gefäßes bestimmen.
 
@@ -71,7 +72,7 @@ lautet „in Ordnung“, „Achtung“ oder „nicht prüfbar“:
 * **Zerfallsprodukte:** Weichen die ersten 3 h des Fensters systematisch ab? Dann schwingen die
   Folgeprodukte im Gerät noch ein. Nicht prüfbar (und unschädlich), wenn das Fenster lange nach
   der Sättigung beginnt.
-* **Halbwertszeit über 91,8 h:** nur mit Nachlieferung möglich.
+* **Halbwertszeit über der von Radon-222:** nur mit Nachlieferung möglich.
 * **Offset gegen Raumluft:** Mit „Radon außen“ wird geprüft, ob der Offset zum Leck passt. Ein
   deutlich größerer Offset spricht für Untergrund des Geräts oder Radon aus den Gefäßwänden, ein
   kleinerer für einen zu hoch angesetzten Raumluftwert. Beim Fass mit angenommenen 100 Bq/m³
@@ -107,7 +108,7 @@ Bleibt eine Quelle im Gefäß, steigt die Konzentration bis zu einem Endwert an.
 Der Fit liefert die Rate :math:`\Lambda = \lambda_\text{Rn} + \lambda_L` (daraus die Leckrate)
 und die Quelle :math:`E/V = \Lambda C_\infty - \lambda_L C_a`, mit dem Gasvolumen auch
 :math:`E` in Bq/h. Die drei Thoron-Fälle gelten wie beim Zerfall. Bei einer Quelle mit Thoron
-wächst Pb-212 mit 10,64 h heran; der Fit kann diesen Anteil mitbestimmen. Gesättigte Werte am
+wächst Pb-212 mit gut 10 h Halbwertszeit heran; der Fit kann diesen Anteil mitbestimmen. Gesättigte Werte am
 Ende werden mit Schutzabstand ausgelassen. Liegt der Endwert über 3696 Bq/m³, ist er nur
 hochgerechnet; radonlab weist darauf hin. Die Raum-Variante steht unter :doc:`raum`.
 
@@ -151,6 +152,45 @@ Grenzen
   Kunststoff wirken ähnlich. Das gleichwertige Loch ist eine Einordnung, keine Messung.
 * Die Empfindlichkeit des RD200 auf Thoron-Folgeprodukte ist nicht bekannt. Ob ein Thoron-Rest
   prüfbar ist, hängt davon ab, wie früh das Fitfenster beginnt.
+
+.. _physik-nukliddaten:
+
+Nukliddaten
+-----------
+
+radonlab trägt keine Halbwertszeiten selbst ein. Die Werte für Radon-222 und Blei-212 kommen aus
+der Nukliddatenbank **NucDB**, die als Paket ``nucdb`` mitinstalliert wird. Derzeit sind das
+(Datenstand 2026.11.3):
+
+=========  =====================  ======
+Nuklid     Halbwertszeit          Quelle
+=========  =====================  ======
+Rn-222     3,8232(8) d = 91,76 h  DDEP
+Pb-212     10,630(7) h            DDEP
+=========  =====================  ======
+
+Welche Datenbank geladen ist und welche Werte gelten, zeigt **Hilfe → Über radonlab** oder
+**Ansicht → Nukliddatenbank …**, auf der Kommandozeile ``radonlab nucdb``. Gesucht wird in
+dieser Reihenfolge:
+
+#. ein selbst gewählter Ordner: in der Oberfläche über **Ansicht → Nukliddatenbank …**, auf der
+   Kommandozeile mit ``--nucdb ORDNER`` (vor oder nach dem Befehl),
+#. die gemeinsame Datenbank von NucOffice, falls dort eine liegt
+   (Linux ``~/.local/share/nucoffice/data/nucdb/``, Windows
+   ``%LOCALAPPDATA%\NucOffice\data\nucdb\``),
+#. die mit ``nucdb`` mitgelieferte Datenbank.
+
+Eigene Werte aus der gemeinsamen Ergänzungsdatenbank der NucOffice-Tools (etwa eine eigene
+Halbwertszeit) gelten in radonlab mit und sind in der Anzeige als „eigener Eintrag“ markiert.
+radonlab selbst schreibt dort nichts hinein.
+
+Bis Ende November 2026 rechnete radonlab mit festen Werten: Rn-222 3,8235 d (nach Pourkiaei et
+al.), Pb-212 10,64 h. Für das Fass (``HWZ-hermetisch-Fass.txt``) ändert der Wechsel nichts
+Sichtbares: scheinbare Halbwertszeit 78,94 h, 86,0 % von Rn-222, Leckrate 0,00123 1/h, alles
+in allen angezeigten Stellen gleich.
+
+Nukliddaten: NucDB (CC BY 4.0), nach DDEP (LNHB), ENSDF (IAEA LiveChart), NUBASE2020 und
+AME2020.
 
 Quellen
 -------

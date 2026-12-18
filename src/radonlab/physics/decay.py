@@ -55,17 +55,21 @@ Prüfungen
 
 * **Residuen:** Der Wald-Wolfowitz-Lauftest prüft, ob die Vorzeichen der Abweichungen zufällig
   wechseln. Lange Läufe auf einer Seite heißen: Das Modell beschreibt die Daten nicht vollständig.
-* **Thoron:** Ein Folgeprodukt von Thoron (Pb-212, 10,64 h) würde am Anfang eine zweite, schnelle
+* **Thoron:** Ein Folgeprodukt von Thoron (Pb-212, gut 10 h) würde am Anfang eine zweite, schnelle
   Komponente erzeugen. Ob das prüfbar ist, hängt davon ab, wie früh das Fenster beginnt: Nach fünf
-  Pb-212-Halbwertszeiten (53 h) wäre ein Rest auf unter 3 % abgeklungen und nicht mehr sichtbar.
-* **Halbwertszeit über 91,8 h:** physikalisch nur mit Nachlieferung möglich, etwa einer Quelle im
-  Gefäß, oder mit falschem Offset.
+  Pb-212-Halbwertszeiten (gut 50 h) wäre ein Rest auf unter 3 % abgeklungen und nicht mehr
+  sichtbar.
+* **Halbwertszeit über der von Radon-222:** physikalisch nur mit Nachlieferung möglich, etwa einer
+  Quelle im Gefäß, oder mit falschem Offset.
 * **Zerfallsprodukte:** Nach einer schnellen Änderung der Konzentration brauchen die kurzlebigen
   Folgeprodukte im Gerät (Po-218, Pb-214, Bi-214) etwa 3 h bis zum Gleichgewicht. Weichen die
   Messwerte in den ersten 3 h des Fensters im Mittel deutlich vom Fit ab (mehr als drei
   Standardabweichungen des Mittels), schwingen sie vermutlich noch ein; das Fenster sollte dann
   später beginnen. Beginnt das Fenster mehr als 3 h nach dem letzten gesättigten Wert, ist das
   Einschwingen vorbei und nicht mehr prüfbar, stört aber auch nicht.
+
+Die Halbwertszeiten von Rn-222 und Pb-212 kommen aus der Nukliddatenbank
+(:mod:`radonlab.physics.nuclides`).
 """
 
 from __future__ import annotations
@@ -81,15 +85,15 @@ from scipy.optimize import curve_fit
 from radonlab.analysis.stats import DEFAULT_SENSITIVITY_CPM_PER_PCI_L, counting_sigma
 from radonlab.core.errors import RadonlabError
 from radonlab.core.series import Flag, Series
-from radonlab.physics.constants import PB212_HALF_LIFE_H, PB212_LAMBDA, RN222_LAMBDA
+from radonlab.physics import constants, nuclides
 
 DEFAULT_GUARD_H = 6.0
 DEFAULT_SNR_END = 1.0
 MIN_POINTS = 8
 #: Startverschiebungen für die Fensterunsicherheit, als Anteil der Fensterlänge.
 WINDOW_SHIFTS = (0.1, 0.2, 0.3)
-#: Ab dieser Zeit nach Messbeginn ist ein Thoron-Rest nicht mehr sichtbar (5 Halbwertszeiten).
-THORON_VISIBLE_H = 5 * PB212_HALF_LIFE_H
+#: Nach so vielen Pb-212-Halbwertszeiten ist ein Thoron-Rest nicht mehr sichtbar (unter 3 %).
+THORON_VISIBLE_HALF_LIVES = 5
 #: Zeit, bis die kurzlebigen Folgeprodukte im Gerät eingeschwungen sind.
 PROGENY_H = 3.0
 
@@ -172,13 +176,13 @@ class DecayResult:
     @property
     def ratio_to_radon(self) -> float:
         """Scheinbare Halbwertszeit im Verhältnis zur Halbwertszeit von Radon-222."""
-        return RN222_LAMBDA / self.lambda_eff
+        return constants.RN222_LAMBDA / self.lambda_eff
 
     def curve(self, t: np.ndarray) -> np.ndarray:
         """Fitkurve zu beliebigen Zeiten (Stunden seit Messbeginn)."""
         dt = np.asarray(t, dtype=float) - self.start_h
         return (self.amplitude * np.exp(-self.lambda_eff * dt) + self.offset
-                + self.thoron_amplitude * np.exp(-PB212_LAMBDA * dt))
+                + self.thoron_amplitude * np.exp(-constants.PB212_LAMBDA * dt))
 
 
 def model_sigma(values, step_h: float, sensitivity: float) -> np.ndarray:
@@ -223,7 +227,8 @@ class _Model:
 
     def __call__(self, dt, *params):
         amplitude, rate, offset, thoron = self.unpack(params)
-        return amplitude * np.exp(-rate * dt) + offset + thoron * np.exp(-PB212_LAMBDA * dt)
+        thoron_part = thoron * np.exp(-constants.PB212_LAMBDA * dt)
+        return amplitude * np.exp(-rate * dt) + offset + thoron_part
 
 
 def _fit_window(t, y, step_h, options: DecayOptions):
@@ -231,8 +236,8 @@ def _fit_window(t, y, step_h, options: DecayOptions):
     model = _Model(options, float(y[0]))
     dt = t - t[0]
     tail = float(np.median(y[-max(3, y.size // 10):]))
-    guess = {"A": max(float(y[0]) - tail, 1.0), "lambda": RN222_LAMBDA, "B": max(tail, 0.0),
-             "a": 0.0}
+    guess = {"A": max(float(y[0]) - tail, 1.0), "lambda": constants.RN222_LAMBDA,
+             "B": max(tail, 0.0), "a": 0.0}
     params = [guess[name] for name in model.names()]
     # Amplituden und Zerfallskonstante sind physikalisch nicht negativ, der Offset schon
     # (etwa wenn der Untergrund des Geräts abgezogen wird).
@@ -348,14 +353,20 @@ def fit_decay(series: Series, options: DecayOptions | None = None) -> DecayResul
     return result
 
 
+def pb212_text() -> str:
+    """Halbwertszeit von Pb-212 für Prüftexte, etwa „10,630(7) h, DDEP“."""
+    value = nuclides.half_life("Pb-212")
+    return f"{value.text}, {value.source}"
+
 def _thoron_check(series: Series, result: DecayResult, options: DecayOptions) -> Check:
     if options.thoron != "none":
         return Check("thoron", "ok", "Thoron-Anteil wird im Modell berücksichtigt.")
-    if result.start_h - float(series.elapsed_h[0]) > THORON_VISIBLE_H:
+    lead = THORON_VISIBLE_HALF_LIVES * constants.PB212_HALF_LIFE_H
+    if result.start_h - float(series.elapsed_h[0]) > lead:
         return Check(
             "thoron", "untestable",
             f"Das Fenster beginnt erst {result.start_h:.0f} h nach Messbeginn. Ein Thoron-Rest "
-            f"(Pb-212, {PB212_HALF_LIFE_H} h) wäre dann längst abgeklungen: nicht prüfbar.",
+            f"(Pb-212, {pb212_text()}) wäre dann längst abgeklungen: nicht prüfbar.",
         )
     with_thoron = DecayOptions(**{**options.__dict__, "thoron": "unknown",
                                   "start_h": result.start_h, "end_h": result.end_h})
@@ -370,7 +381,7 @@ def _thoron_check(series: Series, result: DecayResult, options: DecayOptions) ->
     if aic_simple - aic_thoron > 10 and significant:
         return Check(
             "thoron", "warning",
-            f"Eine schnelle Komponente mit {PB212_HALF_LIFE_H} h passt deutlich besser "
+            f"Eine schnelle Komponente mit {pb212_text()} passt deutlich besser "
             f"(Amplitude {alternative.thoron_amplitude:.0f} Bq/m³). Das spricht gegen „ohne "
             "Thoron“ oder für einen anderen schnellen Effekt am Anfang.",
         )
@@ -434,11 +445,13 @@ def progeny_check(series: Series, used: np.ndarray, residuals: np.ndarray) -> Ch
 
 def _checks(series: Series, result: DecayResult, options: DecayOptions) -> list[Check]:
     checks = [residual_check(result.runs_z)]
-    if result.half_life_h - 2 * result.half_life_total_sigma > 91.76:
+    radon = nuclides.half_life("Rn-222")
+    if result.half_life_h - 2 * result.half_life_total_sigma > radon.hours:
         checks.append(Check(
             "half_life", "warning",
-            "Die scheinbare Halbwertszeit ist länger als die von Radon-222. Das geht nur mit "
-            "Nachlieferung (Quelle im Gefäß) oder einem falschen Offset.",
+            f"Die scheinbare Halbwertszeit ist länger als die von Radon-222 ({radon.hours:.2f} h, "
+            f"{radon.source}). Das geht nur mit Nachlieferung (Quelle im Gefäß) oder einem "
+            "falschen Offset.",
         ))
     chi2 = chi2_check(result.chi2_red)
     if chi2 is not None:

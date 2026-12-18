@@ -99,7 +99,7 @@ Gefäß mit Radon beladen, Gerät hinein, verschließen, ein bis zwei Wochen mes
 
    radonlab decay gefaess.txt --volume 4.5 --wall 3 --ambient 100 -o abklingen.png
 
-radonlab fittet die Halbwertszeit und vergleicht sie mit der von Radon-222 (91,8 h). Ist sie
+radonlab fittet die Halbwertszeit und vergleicht sie mit der von Radon-222 (91,76 h, aus NucDB). Ist sie
 kürzer, leckt das Gefäß. Die Ausgabe nennt Leckrate, Leckfluss und den Durchmesser eines
 gleichwertigen Lochs in einer Wand von 3 mm. Dazu kommen Prüfungen, ob die Angaben zum
 Experiment zum Verlauf passen. Mit Druck- und Temperaturdaten (``--dwd`` oder eigene

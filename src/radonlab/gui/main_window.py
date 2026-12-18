@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
-from PySide6.QtCore import QByteArray, QStandardPaths, Qt, QTimer, QUrl
+from PySide6.QtCore import QByteArray, QEvent, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QFont, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -86,6 +86,7 @@ from radonlab.io.session import (
     write_events_csv,
 )
 from radonlab.io.table import read_table
+from radonlab.physics import nuclides
 from radonlab.plotting import mpl
 from radonlab.plotting.mpl import LIGHT
 from radonlab.report import ReportInput, write_report
@@ -216,6 +217,7 @@ class MainWindow(QMainWindow):
         self.workspace.entries_changed.connect(self._update_empty)
         self.workspace.modified.connect(self._mark_dirty)
         settings.changed.connect(self._settings_changed)
+        self.apply_nucdb()
 
         self._apply_theme()
         self.retranslate()
@@ -274,6 +276,7 @@ class MainWindow(QMainWindow):
         self.act_export = self._action("act_export", self.export_plot, "Ctrl+E")
         self.act_quit = self._action("act_quit", self.close, QKeySequence.StandardKey.Quit)
         self.act_thresholds = self._action("act_thresholds", self.edit_thresholds)
+        self.act_nucdb = self._action("act_nucdb", self.choose_nucdb)
         self.act_about = self._action("act_about", self.show_about)
         self.act_select = self._action("act_select", self.plot_view.show_region, "Ctrl+R",
                                        checkable=True)
@@ -333,7 +336,7 @@ class MainWindow(QMainWindow):
             menu = self.menu_view.addMenu("")
             menu.addActions(self.choices[setting].actions())
             self.submenus[setting] = menu
-        self.menu_view.addAction(self.act_thresholds)
+        self.menu_view.addActions([self.act_thresholds, self.act_nucdb])
         self.menu_view.addSeparator()
         self.menu_view.addActions([dock.toggleViewAction() for dock in
                                    (self.series_dock, self.devices_dock, self.stats_dock,
@@ -443,6 +446,8 @@ class MainWindow(QMainWindow):
             tab.set_theme(self.theme)
 
     def _settings_changed(self, key: str) -> None:
+        if key == "nucdb_path":
+            self.apply_nucdb()
         if key == "language":
             self.retranslate()
         elif key == "theme":
@@ -709,8 +714,53 @@ class MainWindow(QMainWindow):
         )
 
     def show_about(self) -> None:
-        QMessageBox.about(self, tr("act_about", self.settings.language),
-                          tr("about_text", self.settings.language, version=__version__))
+        lang = self.settings.language
+        QMessageBox.about(self, tr("act_about", lang),
+                          tr("about_text", lang, version=__version__) + "\n\n"
+                          + self._nucdb_text(lang))
+
+    @staticmethod
+    def _nucdb_text(lang: str) -> str:
+        try:
+            return nuclides.describe(lang)
+        except RadonlabError as error:
+            return f"{error}\n{nuclides.attribution(lang)}"
+
+    def apply_nucdb(self) -> None:
+        """Stellt die Nukliddatenbank aus den Einstellungen ein; fehlt sie, gilt „automatisch“."""
+        path = self.settings.get("nucdb_path")
+        if path:
+            try:
+                nuclides.check(path)
+            except RadonlabError as error:
+                nuclides.configure(None)
+                self.statusBar().showMessage(
+                    tr("nucdb_fallback", self.settings.language, error=error), 15000)
+                return
+        nuclides.configure(path or None)
+
+    def choose_nucdb(self) -> None:
+        """Zeigt die geladene Nukliddatenbank und lässt eine andere wählen."""
+        lang = self.settings.language
+        box = QMessageBox(QMessageBox.Icon.Information, tr("act_nucdb", lang),
+                          self._nucdb_text(lang), QMessageBox.StandardButton.Close, self)
+        box.setInformativeText(tr("nucdb_hint", lang))
+        choose = box.addButton(tr("nucdb_choose", lang), QMessageBox.ButtonRole.ActionRole)
+        automatic = box.addButton(tr("nucdb_auto", lang), QMessageBox.ButtonRole.ResetRole)
+        box.exec()
+        if box.clickedButton() is automatic:
+            self.settings.set("nucdb_path", "")
+        elif box.clickedButton() is choose:
+            start = self.settings.get("nucdb_path") or str(nuclides.database().location)
+            path = QFileDialog.getExistingDirectory(self, tr("act_nucdb", lang), start)
+            if not path:
+                return
+            try:
+                nuclides.check(path)
+            except RadonlabError as error:
+                QMessageBox.warning(self, tr("act_nucdb", lang), str(error))
+                return
+            self.settings.set("nucdb_path", path)
 
     # Sitzung
     def _mark_dirty(self) -> None:
@@ -983,6 +1033,12 @@ class MainWindow(QMainWindow):
                                                             path=str(written)), 8000),
             lambda error: QMessageBox.warning(self, tr("act_report", lang), error),
         )
+
+    def changeEvent(self, event) -> None:  # noqa: N802 - Qt-Namensschema
+        # Eigene Einträge anderer NucOffice-Tools übernehmen, sobald das Fenster aktiv wird.
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            nuclides.refresh()
+        super().changeEvent(event)
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt-Namensschema
         super().showEvent(event)

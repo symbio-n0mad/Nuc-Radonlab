@@ -107,8 +107,8 @@ _TEXTS = {
         "Apparent half-life: {t:.2f} h ± {stat:.2f} (stat.) ± {win:.2f} (window)",
     ),
     "radon_ratio_line": (
-        "Radon-222 allein: 91,76 h; gemessen sind {ratio:.1%} davon",
-        "Radon-222 alone: 91.76 h; measured {ratio:.1%} of it",
+        "Radon-222 allein: {t} h ({source}); gemessen sind {ratio:.1%} davon",
+        "Radon-222 alone: {t} h ({source}); measured {ratio:.1%} of it",
     ),
     "window_line": (
         "Fenster: {start:.0f} h bis {end:.0f} h nach Messbeginn ({n} Werte, {mode})",

@@ -100,6 +100,9 @@ Physik
 .. automodule:: radonlab.physics.constants
    :members:
 
+.. automodule:: radonlab.physics.nuclides
+   :members:
+
 .. automodule:: radonlab.physics.decay
    :members:
 

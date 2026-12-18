@@ -64,7 +64,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from radonlab.physics.constants import RN222_LAMBDA, RN_DIFFUSION_AIR
+from radonlab.physics import constants
+from radonlab.physics.constants import RN_DIFFUSION_AIR
 from radonlab.physics.decay import Check, DecayResult
 
 
@@ -123,7 +124,7 @@ def leak_from_decay(
         ambient: Radonkonzentration außerhalb des Gefäßes in Bq/m³.
         diffusion: Diffusionskoeffizient in m²/s.
     """
-    lambda_leak = decay.lambda_eff - RN222_LAMBDA
+    lambda_leak = decay.lambda_eff - constants.RN222_LAMBDA
     sigma = decay.lambda_eff * decay.half_life_total_sigma / decay.half_life_h
     detected = lambda_leak > 2 * sigma
     upper = None if detected else max(lambda_leak, 0.0) + 2 * sigma

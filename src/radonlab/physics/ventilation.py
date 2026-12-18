@@ -47,7 +47,7 @@ import pandas as pd
 from radonlab.analysis.stats import counting_sigma
 from radonlab.core.errors import RadonlabError
 from radonlab.core.series import DEFAULT_TZ, Series
-from radonlab.physics.constants import RN222_LAMBDA
+from radonlab.physics import constants
 
 DEFAULT_MIN_DROP = 0.25
 DEFAULT_MAX_FALL_H = 3.0
@@ -84,7 +84,7 @@ class VentilationEvent:
         """Mindest-Luftwechsel während des Abfalls in 1/h."""
         if self.air_changes is None:
             return None
-        return max(self.air_changes / self.fall_h - RN222_LAMBDA, 0.0)
+        return max(self.air_changes / self.fall_h - constants.RN222_LAMBDA, 0.0)
 
 
 @dataclass

@@ -2,7 +2,7 @@
 
 Arbeitstitel `radonlab`. Der Name `radoneye` ist schon durch das Bluetooth-Modul belegt.
 
-Stand: 2026-11-08. E0 bis E8 sind fertig. Offen sind nur der Test am echten Gerät (E7, Prüfliste in Abschnitt 8) und ein Test unter Windows.
+Stand: 2026-11-28. E0 bis E9 sind fertig. Offen sind der Test am echten Gerät (E7, Prüfliste in Abschnitt 8) und ein Test unter Windows.
 
 ## 1. Was die Sichtung ergeben hat
 
@@ -118,14 +118,15 @@ Zeilen (7,4 %) bei 100 %. Sie braucht also wie Radon eine Sättigungsmarke.
 | Thema | Entscheidung |
 |---|---|
 | Betriebssystem | Linux und Windows. Windows-Tests machst du, hier gibt es kein Windows. |
-| Sprache | Oberfläche DE/EN umschaltbar (Qt-Übersetzungen), Doku deutsch, Code und Bezeichner englisch |
+| Sprache | Oberfläche **Englisch als Standard**, Deutsch umschaltbar (seit 2026-11-30, TOOL-SPEC 0.2; vorher Deutsch als Standard), Doku deutsch (bestätigt 2026-11-30), Code und Bezeichner englisch |
 | Gefäß-Experiment | Beide Fälle: Quelle entfernt und Quelle bleibt drin |
 | Oberfläche | PySide6 mit pyqtgraph: flüssig auch bei Millionen Sekundenwerten, gut mit Maus bedienbar |
 | Export/CLI | matplotlib, liefert druckfähige PDF/SVG/PNG ohne laufende Oberfläche |
 | Rechnen | numpy, pandas, scipy |
 | Sitzungsdatei | `.rdeproj`: ZIP mit lesbarem JSON und CSV-Daten |
 | Bluetooth | Eigener Hintergrund-Thread mit asyncio, Geräte werden nacheinander abgefragt |
-| Doku | Sphinx mit MathJax, autodoc und Code-Links |
+| Doku | Sphinx mit MathJax (lokal mitgeliefert, offline lesbar), autodoc und Code-Links |
+| Auslieferung | Quellcode/Wheel; dazu Programmpaket ohne Python (AppImage/Windows, E10) als Komfort für die eigenen Systeme, unsigniert, kein Verteilungsziel; NucOffice optional |
 | Einheiten | Intern Bq/m³, Anzeige wahlweise pCi/L. Faktor: 1 pCi/L = 37 Bq/m³ (Pikocurie, nicht Mikrocurie) |
 
 Annahmen, die du jederzeit ändern kannst:
@@ -459,8 +460,84 @@ Umgesetzt:
 Nicht gemacht: Eine eigenständige Windows-.exe (PyInstaller) lässt sich nur unter Windows bauen
 und testen. Das Wheel deckt Windows mit einer Python-Installation ab.
 
+### E9: Nukliddaten aus NucDB (fertig, 2026-11-28)
+
+Vorgabe: `nc-database-editor/docs/NUCDB-SPEC.md` und `NUCDB-INTEGRATION.md` (Spezifikation 1.2,
+Abschnitte 1 „Für alle Tools“ und 4 „plotRDE / radonlab“). radonlab trägt keine Halbwertszeiten
+mehr selbst ein.
+
+Umgesetzt:
+- **Abhängigkeit:** `nucdb @ git+https://github.com/symbio-n0mad/NucDB.git@v1.2.0` (fest auf das
+  Release-Tag, `allow-direct-references` in hatch). Python ≥ 3.11. Die Installation braucht `git`;
+  sonst das NucDB-Wheel vorher installieren (Doku, Installation).
+- **`physics/nuclides.py`:** öffnet die Datenbank einmal und erst beim ersten Zugriff (das Lesen
+  von `nuclides.json` kostet rund 0,4 s, die Befehle ohne Physik bleiben so schnell). Fehler
+  (fehlender Ordner, falsches Schema, fehlendes Nuklid, Paket fehlt) werden zu verständlichen
+  `RadonlabError`. `check(pfad)` prüft eine Datenbank, ohne die eingestellte zu ändern;
+  `refresh()` übernimmt Änderungen am Overlay (Fenster wird aktiv).
+- **`physics/constants.py`:** `RN222_HALF_LIFE_H`, `RN222_LAMBDA`, `PB212_HALF_LIFE_H`,
+  `PB212_LAMBDA` kommen per Modul-`__getattr__` aus NucDB; die Physikmodule lesen sie beim Rechnen
+  (`constants.RN222_LAMBDA`), damit eine andere Datenbank aus den Einstellungen gilt.
+- **Fest eingetragene Zahlen entfernt:** 91,76 h in der Prüfung „über Rn-222“ und im Ausgabetext,
+  10,64 h in Prüftexten und Docstrings, `THORON_VISIBLE_H` (jetzt 5 Pb-212-Halbwertszeiten zur
+  Laufzeit). Prüftexte nennen Wert und Quelle, etwa „Pb-212, 10,630(7) h, DDEP“.
+- **Einstellung:** Oberfläche **Ansicht → Nukliddatenbank …** (Ordner wählen oder automatisch;
+  fehlt der Ordner beim Start, gilt automatisch mit Hinweis), Kommandozeile `--nucdb ORDNER` vor
+  oder nach dem Befehl, neuer Befehl `radonlab nucdb`.
+- **Herkunft:** „Über radonlab“, der Einstellungsdialog und `radonlab nucdb` zeigen Ort,
+  Datenstand, Schema, die Werte für Rn-222 und Pb-212 mit Quelle und die Pflicht-Quellennennung.
+  Der Bericht nennt sie im Überblick samt Datenstand.
+- **Lizenz:** `LICENSE` (GPL-3.0), `license = "GPL-3.0-or-later"` in `pyproject.toml`, Abschnitt
+  im README.
+- **Tests:** `tests/test_nuclides.py` (Werte gleich NucDB, Fehlermeldungen, CLI, Bericht, und ein
+  AST-Test, dass keine Halbwertszeit als Zahl im Code steht); GUI-Test für Einstellung und
+  Rückfall. Tests öffnen die Datenbank ohne Overlay. Das Wheel holt `nucdb` in einer frischen
+  Umgebung aus GitHub (4454 Nuklide, `radonlab nucdb` und `decay` laufen).
+- **Doku:** Abschnitt „Nukliddaten“ in `physik.rst`, Installation (Python 3.11, git), Oberfläche,
+  Rezepte, API.
+
+Abnahme (`NUCDB-INTEGRATION.md`, Abschnitt 7), soweit sie radonlab betrifft: Abhängigkeit mit
+festem Tag ✓; keine eigene Nukliddatei und keine festen Halbwertszeiten ✓; Einstellung für den
+Pfad, Anzeige von `db.location`, `db.data_version` und Quellennennung ✓; GPL ✓. Nicht zutreffend:
+PyInstaller (radonlab wird als Wheel verteilt), Ketten mit `effective_branching` (radonlab rechnet
+keine Ketten), Prompt-Gammas. Halbwertszeiten werden in Stunden gerechnet, weil alle Messreihen
+Stundenachsen haben; umgerechnet wird nur in `nucdb` (`half_life("h")`, `decay_constant("1/h")`).
+
+**Fass nachgerechnet** (`HWZ-hermetisch-Fass.txt`, automatisches Fenster 181–891 h): scheinbare
+Halbwertszeit 78,94 ± 0,26 (stat.) ± 0,75 (Fenster) h, 86,0 % von Rn-222, Offset 26,3 Bq/m³,
+Leckrate 0,00123 ± 0,00009 1/h (14 % des Verlusts), Halbwertszeit des Lecks 565 h. Alles in den
+angezeigten Stellen gleich wie vorher; die Rn-222-Änderung (−0,007 h) verschiebt λ_L um rund
+6·10⁻⁷ 1/h.
+
+**Später möglich:** Alpha-Energien der Folgeprodukte (`db.alphas("Po-218")`) und die Ketten
+`db.chain("Rn-222")`/`db.chain("Rn-220")` für genauere Modelle von Folgeprodukten und Thoron.
+
 Die Oberfläche wächst in E4–E7 jeweils mit. E5, E6 und E7 hängen kaum voneinander ab, die
 Reihenfolge lässt sich nach Bedarf tauschen.
+
+### E10: Vorgaben der Tool-Familie (offen, seit 2026-11-30)
+
+Vorgabe: `~/Code/NucOffice/docs/TOOL-SPEC.md` 0.2, Abschnitte 7–12. Alle Tools laufen eigenständig,
+NucOffice kann sie installieren, wird aber nicht gebraucht.
+
+Schon erfüllt: Kommandozeile `radonlab`, Hell/Dunkel/System, Umschaltung Deutsch/Englisch, Hilfe (F1)
+mit der gebauten Doku, Sphinx-Doku mit Physik-Seite und Formeln, NucDB mit der mitgelieferten Datenbank
+als Rückfall.
+
+Zu tun:
+- **Englisch als Standard:** Vorgabe in `gui/settings.py` von `"de"` auf `"en"`; gespeicherte
+  Einstellungen bleiben, wie sie sind. CLI-Meldungen ebenso (`--lang`).
+- **Kurzanleitung im Programm:** Help → Quick guide (F1) mit der Grundbedienung auf Englisch und Deutsch
+  (heute öffnet F1 die deutsche Doku); „Documentation“ öffnet weiter die HTML-Doku.
+- **MathJax offline:** `sphinx.ext.mathjax` lädt MathJax standardmäßig vom CDN → Kopie mitliefern
+  (`mathjax_path` bzw. `sphinx-mathjax-offline`), damit Formeln im Wheel und im Programmpaket ohne Netz erscheinen.
+- **Doku-Schwerpunkt prüfen:** Zu jeder Formel in `physik.rst`, `saettigung.rst`, `raum.rst` und
+  `kennzahlen.rst` die Umsetzung im Programm (Funktion mit `viewcode`-Link, Fitverfahren, Startwerte,
+  Unsicherheiten) und ein nachgerechnetes Beispiel – wo es noch fehlt.
+- **Programmpaket** (in E8 „nicht gemacht“, jetzt Pflicht): PyInstaller-Bauskript; Linux-AppImage hier
+  bauen und testen; Windows über GitHub Actions (`windows-latest`), Test bei dir. Unter Windows zwei
+  Programme (`radonlab.exe` GUI, `radonlab-cli.exe` Konsole). Bluetooth (`bleak`: BlueZ/D-Bus bzw. WinRT),
+  pyqtgraph, scipy und die gebaute Doku im Paket eigens prüfen.
 
 ## 6. Kennzahlen
 

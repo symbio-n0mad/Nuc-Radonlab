@@ -20,7 +20,10 @@ def test_sections_follow_available_data(data_dir):
     headings = [section.heading for section in sections]
     assert headings == ["Übersicht", "Kennzahlen", "Verlauf", "Wochenverlauf", "Tagesverlauf",
                         "Monatsmittel", "Ereignis-Tagebuch"]
-    assert sections[0].paragraphs == ["A", "B"]
+    notes, attribution = sections[0].paragraphs[:2], sections[0].paragraphs[2:]
+    assert notes == ["A", "B"]
+    assert len(attribution) == 1 and attribution[0].startswith("Nukliddaten: NucDB")
+    assert "Datenstand" in attribution[0]
     without_clock = load(data_dir / "HWZ-hermetisch-Fass.txt")
     headings = [section.heading for section in build_sections(ReportInput([without_clock]))]
     assert headings == ["Übersicht", "Kennzahlen", "Verlauf"]

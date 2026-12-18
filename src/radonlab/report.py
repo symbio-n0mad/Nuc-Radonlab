@@ -31,10 +31,12 @@ from radonlab.analysis.periods import period_means
 from radonlab.analysis.stats import summarize
 from radonlab.cli.patterns import describe_fold
 from radonlab.cli.report import format_duration, summary_rows
+from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import tr
 from radonlab.core.series import DEFAULT_TZ, Series
 from radonlab.core.units import BQ_M3
 from radonlab.io.session import Annotation, Event
+from radonlab.physics import nuclides
 from radonlab.plotting import mpl
 from radonlab.plotting.spec import (
     MAX_SERIES,
@@ -89,6 +91,16 @@ def _period(series: Series, tz: str, lang: str) -> str:
     return f"{start} – {end} ({format_duration(series.duration_h)})"
 
 
+def nucdb_paragraph(lang: str) -> str:
+    """Quellennennung der Nukliddaten samt Datenstand, für den Überblick."""
+    text = nuclides.attribution(lang)
+    try:
+        version = nuclides.database().data_version
+    except RadonlabError:
+        return text
+    return text + (f" Data version {version}." if lang == "en" else f" Datenstand {version}.")
+
+
 def build_sections(report: ReportInput) -> list[Section]:
     """Stellt die Abschnitte zusammen. Rechnet Kennzahlen und Muster neu."""
     lang, unit, tz = report.lang, report.unit, report.tz
@@ -110,6 +122,7 @@ def build_sections(report: ReportInput) -> list[Section]:
                        if item.metadata.get("format") == "dwd"})
     if stations:
         paragraphs.append(tr("dwd_attribution", lang, stations=", ".join(stations)))
+    paragraphs.append(nucdb_paragraph(lang))
     sections.append(Section(tr("sec_overview", lang), paragraphs, (header, overview_rows)))
 
     summaries = [summarize(item, thresholds=report.thresholds, tz=tz) for item in series]

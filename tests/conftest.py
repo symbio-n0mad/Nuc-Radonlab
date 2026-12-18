@@ -7,7 +7,13 @@ from pathlib import Path
 
 import pytest
 
+from radonlab.physics import nuclides
+
+# Tests lesen nie die gemeinsame Ergänzungsdatenbank der NucOffice-Tools (und schreiben nie hinein).
+nuclides.configure(None, overlay=False)
+
 DATA = Path(__file__).parent / "data"
+
 
 
 @pytest.fixture

@@ -14,6 +14,19 @@ TEXTS = {
     "act_anchor": ("Zeitanker festlegen …", "Set time anchor …"),
     "act_style": ("Darstellung …", "Appearance …"),
     "act_thresholds": ("Grenzwertlinien …", "Threshold lines …"),
+    "act_nucdb": ("Nukliddatenbank …", "Nuclear database …"),
+    "nucdb_choose": ("Ordner wählen …", "Choose folder …"),
+    "nucdb_auto": ("Automatisch", "Automatic"),
+    "nucdb_hint": (
+        "radonlab nimmt die Halbwertszeiten aus dieser Datenbank. „Automatisch“ nimmt die von "
+        "NucOffice, sonst die mitgelieferte.",
+        "radonlab takes its half-lives from this database. “Automatic” uses the NucOffice one, "
+        "otherwise the bundled one.",
+    ),
+    "nucdb_fallback": (
+        "Die eingestellte Nukliddatenbank fehlt, radonlab nutzt die automatische: {error}",
+        "The chosen nuclear database is missing, radonlab uses the automatic one: {error}",
+    ),
     "act_about": ("Über radonlab", "About radonlab"),
     "act_select": ("Bereich wählen", "Select range"),
     "act_exclude": ("Ausschließen", "Exclude"),

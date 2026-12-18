@@ -1,4 +1,4 @@
-"""Dauerhafte Einstellungen der Oberfläche (Sprache, Farbschema, Einheit, Grenzwerte).
+"""Dauerhafte Einstellungen der Oberfläche (Sprache, Farbschema, Einheit, Grenzwerte, …).
 
 Gespeichert wird mit ``QSettings`` im üblichen Ort des Betriebssystems.
 """
@@ -20,6 +20,7 @@ DEFAULTS = {
     "clean_exit": "1",
     "device_simulate": "0",
     "log_dir": "",
+    "nucdb_path": "",
 }
 
 

@@ -1,14 +1,17 @@
 Installation
 ============
 
-radonlab braucht Python 3.10 oder neuer. Es läuft unter Linux und Windows. macOS dürfte gehen,
+radonlab braucht Python 3.11 oder neuer. Es läuft unter Linux und Windows. macOS dürfte gehen,
 ist aber nicht getestet.
 
 Welche Teile?
 -------------
 
-Der Kern (Kommandozeile, Auswertung, Plots als Datei) braucht nur numpy, pandas, scipy und
-matplotlib. Alles Weitere sind Extras, die man in eckigen Klammern dazunimmt:
+Der Kern (Kommandozeile, Auswertung, Plots als Datei) braucht nur numpy, pandas, scipy,
+matplotlib und die Nukliddatenbank ``nucdb``. Diese holt pip direkt aus ihrem Git-Repository
+(Version 1.2.0); dafür muss ``git`` installiert sein (unter Windows „Git for Windows“). Ohne Git
+lädt man das NucDB-Wheel vorher herunter und installiert es mit, etwa
+``pip install nucdb-1.2.0-py3-none-any.whl "radonlab-….whl[all]"``. Alles Weitere sind Extras, die man in eckigen Klammern dazunimmt:
 
 =================  ==========================================================================
 Extra              Wofür

@@ -44,7 +44,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from radonlab.core.errors import RadonlabError
-from radonlab.physics.constants import RN222_LAMBDA
+from radonlab.physics import constants
 
 MINUTES = 24 * 60
 
@@ -108,7 +108,7 @@ class WhatIfResult:
 
 def steady_state(source: float, exchange: float, ambient: float = 0.0) -> float:
     """Gleichgewicht :math:`(Q + kC_a)/(k + \\lambda)` in Bq/m³."""
-    return (source + exchange * ambient) / (exchange + RN222_LAMBDA)
+    return (source + exchange * ambient) / (exchange + constants.RN222_LAMBDA)
 
 
 def _exchange_profile(scenario: Scenario) -> np.ndarray:
@@ -131,14 +131,14 @@ def simulate(scenario: Scenario) -> WhatIfResult:
            scenario.vent_exchange, scenario.vent_minutes) < 0:
         raise RadonlabError("Quellstärke, Luftwechsel und Dauer dürfen nicht negativ sein.")
     k = _exchange_profile(scenario)
-    rate = k + RN222_LAMBDA
+    rate = k + constants.RN222_LAMBDA
     dt = 1 / 60
     decay = np.exp(-rate * dt)
     target = (scenario.source + k * scenario.ambient) / rate
     alpha, beta = 1.0, 0.0
     for e, c_inf in zip(decay, target, strict=True):
         alpha, beta = alpha * e, beta * e + (1 - e) * c_inf
-    start = beta / (1 - alpha) if alpha < 1 else scenario.source / RN222_LAMBDA
+    start = beta / (1 - alpha) if alpha < 1 else scenario.source / constants.RN222_LAMBDA
     values = np.empty(MINUTES + 1)
     means = np.empty(MINUTES)
     values[0] = start

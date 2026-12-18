@@ -88,7 +88,7 @@ from radonlab.analysis.correlate import align
 from radonlab.core.errors import RadonlabError
 from radonlab.core.quantities import RADON
 from radonlab.core.series import Series, TimeAnchor
-from radonlab.physics.constants import RN222_LAMBDA
+from radonlab.physics import constants
 
 DEFAULT_FILTER_H = 6.0
 AIR_EXCHANGE = "air_exchange"
@@ -140,7 +140,7 @@ def air_exchange_series(series: Series, source: float, ambient: float = 0.0,
     excess = c - ambient
     usable = excess > np.maximum(0.05 * c, 5.0)
     k = np.full(c.size, np.nan)
-    k[usable] = (rate[usable] - source + RN222_LAMBDA * c[usable]) / (ambient - c[usable])
+    k[usable] = (rate[usable] - source + constants.RN222_LAMBDA * c[usable]) / (ambient - c[usable])
     return _derived(series, k, AIR_EXCHANGE, "1/h", "Luftwechsel",
                     {"source": source, "ambient": ambient, "filter_h": filter_h})
 
@@ -150,7 +150,7 @@ def source_series(series: Series, exchange: float, ambient: float = 0.0,
     """Quellstärke :math:`Q(t)` bei bekanntem Luftwechsel (siehe Modulbeschreibung)."""
     _require_radon(series)
     c = smooth(series, filter_h)
-    q = _derivative(c, series.step_h) + (exchange + RN222_LAMBDA) * c - exchange * ambient
+    q = _derivative(c, series.step_h) + (exchange + constants.RN222_LAMBDA) * c - exchange * ambient
     return _derived(series, q, SOURCE_RATE, "Bq/(m³·h)", "Quellstärke",
                     {"exchange": exchange, "ambient": ambient, "filter_h": filter_h})
 
@@ -164,7 +164,7 @@ def source_two_point(c0: float, c1: float, hours: float, exchange: float,
     """
     if hours <= 0:
         raise RadonlabError("Die Zeit zwischen den beiden Werten muss positiv sein.")
-    rate = exchange + RN222_LAMBDA
+    rate = exchange + constants.RN222_LAMBDA
     growth = math.exp(rate * hours)
     return (rate * c1 * growth - rate * c0 - exchange * ambient * (growth - 1)) / (growth - 1)
 
@@ -179,7 +179,7 @@ def source_from_flow(flow_m3_h: float, volume_m3: float, concentration: float,
     if volume_m3 <= 0:
         raise RadonlabError("Das Volumen muss positiv sein.")
     k = flow_m3_h / volume_m3
-    return k, (k + RN222_LAMBDA) * concentration - k * ambient
+    return k, (k + constants.RN222_LAMBDA) * concentration - k * ambient
 
 
 def building_source(sources: list[float], volumes: list[float]) -> float:

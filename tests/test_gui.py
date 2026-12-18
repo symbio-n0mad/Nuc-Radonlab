@@ -450,3 +450,23 @@ def test_no_stale_dock_tab_bars(window, qtbot):
 
     qtbot.waitUntil(lambda: len(visible_groups()) == 2)
     assert sorted(len(group) for group in visible_groups()) == [2, 3]
+
+
+def test_nucdb_setting_and_fallback(qtbot, settings, tmp_path):
+    from radonlab.physics import nuclides
+
+    window = make_window(settings, tmp_path)
+    qtbot.addWidget(window)
+    assert "CC BY 4.0" in window._nucdb_text("de")
+    location = str(nuclides.database().location)
+    try:
+        settings.set("nucdb_path", location)
+        assert nuclides.configured_path() == location
+        settings.set("nucdb_path", str(tmp_path))
+        assert nuclides.configured_path() is None
+        assert "automatische" in window.statusBar().currentMessage()
+    finally:
+        nuclides.configure(None)
+    assert window.act_nucdb in window.menu_view.actions()
+    window.settings.set("language", "en")
+    assert window.act_nucdb.text() == "Nuclear database …"
