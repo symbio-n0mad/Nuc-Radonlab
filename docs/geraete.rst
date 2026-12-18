@@ -78,8 +78,8 @@ Gerät, und neue kommen dahinter. Wie lange das Gerät aus war, weiß niemand. D
 älteren Werte liegen dann um diese Pause zu spät; radonlab weist darauf hin. Wer genaue Uhrzeiten
 braucht, lädt die Historie, **bevor** das Gerät vom Strom kommt.
 
-Das Laden dauert etwa 0,1 s je Stundenwert: 5 Monate brauchen 6 bis 7 Minuten, ein Jahr etwa eine
-Viertelstunde. Details: :mod:`radonlab.device.service`.
+Das Laden dauert 0,05 bis 0,1 s je Stundenwert: 5 Monate brauchen 3,5 bis 7 Minuten, ein Jahr 7
+bis 15 Minuten. Details: :mod:`radonlab.device.service`.
 
 Die Live-Aufzeichnung
 ---------------------
@@ -145,9 +145,16 @@ Gerät, auch ein anderes RD200, kann anders kalibriert sein oder eine andere Fir
      - In der ersten Stunde nach dem Einschalten: Mittel seit dem Start. Der Stundenwert der
        Historie ist der angezeigte Wert bei voller Stunde Laufzeit.
    * - Dauer des Historien-Downloads
-     - etwa 0,1 s je Stundenwert
-     - 3747 Werte in 392 s. Die Handy-App holt die Werte in unter einer Minute, radonlab ist also
-       langsamer als nötig.
+     - 0,05 bis 0,1 s je Stundenwert
+     - 3764 Werte in 3:46 min, manchmal doppelt so lange. Das Gerät sendet 1 bis 2 Nachrichten
+       zu je 10 Werten pro Sekunde (:func:`radonlab.device.bluetooth.history_v1`). Die Handy-App
+       ist schneller, vermutlich durch ein kürzeres Bluetooth-Verbindungsintervall; das lässt sich
+       unter Linux nur mit Administratorrechten einstellen.
+   * - Abgebrochener Download
+     - alte Nachrichten kommen beim nächsten Mal zuerst
+     - Die Nachrichten tragen keine Nummer. radonlab wartet bis zum Ende der Übertragung und
+       verwirft überzählige Nachrichten am Anfang. Andere Programme mit ``radoneye`` bekommen
+       nach einem Abbruch verschobene Werte; ein vollständiger Download räumt das Gerät auf.
    * - Neustart
      - Historie bleibt, Einstellungen bleiben
      - Neue Stundenwerte werden angehängt, die Laufzeit beginnt bei null (siehe Zeitanker).

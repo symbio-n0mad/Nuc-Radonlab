@@ -625,7 +625,17 @@ BlueZ 5.82, `radoneye` 3.0.0, `bleak` 2.0.0):
   von vier Befehlen (Alarm setzen, Piep-Befehl, Einheit ändern, Einheit zurück); nach den notierten
   Minuten Alarm, Piepen und erste Änderung. Liefe die Uhr eine Minute nach, wären es Piepen und
   beide Änderungen. Für den Logger reicht: Verbinden piept nicht, er kann bleiben, wie er ist.
-- Offen: schnellerer Historien-Download (App unter 1 min, radonlab 7 min), mehrere Geräte.
+- 18.12., Historien-Download: eigene Übertragung für Protokoll V1. Mit eingeschalteter
+  Status-Benachrichtigung meist 2 Nachrichten/s statt 1 (3764 Werte in 3:46 min, nicht immer
+  reproduzierbar). Jedes E9 beginnt wieder bei Block 0, mehrfaches Senden bringt nichts. Nach einem
+  abgebrochenen Download kommen dessen restliche Nachrichten zuerst; radonlab wartet 2,5 s Ruhe ab
+  und verwirft den Überschuss vorn. Schneller ginge es vermutlich nur mit kürzerem
+  Verbindungsintervall (BlueZ `main.conf`, Abschnitt `[LE]`, braucht root), nicht geprüft.
+- 18.12., Oberflächenhänger: Pythons Speicherbereinigung lief in einem Rechen-Thread und räumte
+  dort Qt-Objekte geschlossener Fenster ab. Jetzt nur im Hauptthread (pyqtgraph
+  `GarbageCollector` in der Oberfläche, Fixture in `tests/conftest.py`); vier volle Testläufe ohne
+  Hänger.
+- Offen: mehrere Geräte (nur eines vorhanden), kürzeres Verbindungsintervall ausprobieren.
 
 Sonstige Risiken: Ausgesparte Achsenbereiche in pyqtgraph sind Eigenbau (E3). Für Windows bin
 ich auf deine Tests angewiesen: Installation nach der Doku, `radonlab shortcut`, Oberfläche,
