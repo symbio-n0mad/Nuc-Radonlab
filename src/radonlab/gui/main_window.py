@@ -125,6 +125,7 @@ class MainWindow(QMainWindow):
 
     #: Abstand der automatischen Sicherung in Millisekunden.
     AUTOSAVE_MS = 120_000
+    STATS_WIDTH = 340
 
     def __init__(self, settings: Settings, autosave_path: Path | None = None,
                  ask_user: bool = True, profiles_folder: Path | None = None,
@@ -1043,6 +1044,12 @@ class MainWindow(QMainWindow):
     def showEvent(self, event) -> None:  # noqa: N802 - Qt-Namensschema
         super().showEvent(event)
         QTimer.singleShot(0, self.hide_stale_tab_bars)
+        if not self._layout_restored:
+            # Ohne gespeicherte Fensterlage: rechts genug Platz, damit die Kennzahlen lesbar
+            # sind. Vor dem ersten Anzeigen übernimmt Qt die Breite nicht.
+            self._layout_restored = True
+            QTimer.singleShot(0, lambda: self.resizeDocks(
+                [self.stats_dock], [self.STATS_WIDTH], Qt.Orientation.Horizontal))
 
     def hide_stale_tab_bars(self) -> None:
         """Blendet Reiterleisten der Andockfenster aus, die Qt beim Gruppieren liegen lässt.
@@ -1065,8 +1072,7 @@ class MainWindow(QMainWindow):
         geometry, state = store.value("geometry"), store.value("window_state")
         if isinstance(geometry, QByteArray):
             self.restoreGeometry(geometry)
-        if isinstance(state, QByteArray):
-            self.restoreState(state)
+        self._layout_restored = isinstance(state, QByteArray) and self.restoreState(state)
         keep_on_screen(self)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt-Namensschema

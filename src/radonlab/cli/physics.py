@@ -28,8 +28,8 @@ def describe_decay(decay: DecayResult, leak: LeakResult | None, unit: str, lang:
     radon_hours = f"{radon.hours:.2f}".replace(".", "," if lang == "de" else ".")
     mode = tr("window_auto" if decay.auto_start and decay.auto_end else "window_manual", lang)
     lines = [
-        tr("half_life_line", lang, t=decay.half_life_h, stat=decay.half_life_sigma,
-           win=decay.half_life_window_sigma),
+        tr("half_life_line_unstable" if decay.window_unstable else "half_life_line", lang,
+           t=decay.half_life_h, stat=decay.half_life_sigma, win=decay.half_life_window_sigma),
         tr("radon_ratio_line", lang, t=radon_hours, source=radon.source,
            ratio=decay.ratio_to_radon),
         tr("window_line", lang, start=decay.start_h, end=decay.end_h, n=decay.n_points,

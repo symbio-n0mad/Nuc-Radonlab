@@ -61,6 +61,10 @@ class SeriesPanel(QWidget):
         self.list.setIconSize(QSize(14, 14))
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.setAlternatingRowColors(True)
+        # Lange Namen und Zeiträume umbrechen statt waagerecht zu rollen.
+        self.list.setWordWrap(True)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.list.setResizeMode(QListWidget.ResizeMode.Adjust)
         self.open_button = QPushButton()
         self.remove_button = QPushButton()
         buttons = QHBoxLayout()

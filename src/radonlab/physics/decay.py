@@ -48,7 +48,9 @@ Unsicherheit
   fortgepflanzt: :math:`\sigma_T = T\,\sigma_\lambda / \lambda`.
 * **Fensterwahl:** Der Fit wird mit um 10, 20 und 30 % später beginnendem Fenster wiederholt. Die
   größte Abweichung von :math:`T_\text{app}` ist die Fensterunsicherheit. Sie ist meist größer als
-  die statistische.
+  die statistische. Ist sie größer als :math:`T_\text{app}` selbst, fällt die Kurve im späteren
+  Teil des Fensters kaum noch ab; dann heißt das Ergebnis „Fenster instabil“ statt einer Zahl,
+  die beliebig groß werden kann.
 
 Prüfungen
 ---------
@@ -172,6 +174,16 @@ class DecayResult:
     def half_life_total_sigma(self) -> float:
         """Statistische und Fensterunsicherheit quadratisch addiert."""
         return math.hypot(self.half_life_sigma, self.half_life_window_sigma)
+
+    @property
+    def window_unstable(self) -> bool:
+        """Ein späterer Fensterbeginn verschiebt T½ um mehr als T½ selbst.
+
+        Dann fällt die Kurve im späteren Teil des Fensters kaum noch ab, und die
+        Fensterunsicherheit ist keine sinnvolle Zahl mehr (sie kann beliebig groß werden).
+        """
+        return not math.isfinite(self.half_life_window_sigma) or \
+            self.half_life_window_sigma > self.half_life_h
 
     @property
     def ratio_to_radon(self) -> float:
@@ -445,6 +457,12 @@ def progeny_check(series: Series, used: np.ndarray, residuals: np.ndarray) -> Ch
 
 def _checks(series: Series, result: DecayResult, options: DecayOptions) -> list[Check]:
     checks = [residual_check(result.runs_z)]
+    if result.window_unstable:
+        checks.append(Check(
+            "window", "warning",
+            "Das Ergebnis hängt stark vom Fenster ab: Beginnt es etwas später, fällt die Kurve "
+            "kaum noch ab. Fenster auf den eigentlichen Abklingversuch begrenzen.",
+        ))
     radon = nuclides.half_life("Rn-222")
     if result.half_life_h - 2 * result.half_life_total_sigma > radon.hours:
         checks.append(Check(

@@ -86,6 +86,28 @@ def test_longer_than_radon_is_flagged():
     assert any(check.name == "half_life" for check in result.checks)
 
 
+def test_unstable_window_is_named_not_given_as_a_number(data_dir):
+    from radonlab.cli.physics import describe_decay
+    from radonlab.plotting.spec import decay_spec
+
+    # Ein Jahr Büro ist kein Abklingversuch: später begonnen, fällt die Kurve kaum noch ab.
+    series = mark_saturation(load(data_dir / "messwerte_buero.txt"))[0]
+    result = fit_decay(series)
+    assert result.window_unstable
+    assert any(check.name == "window" for check in result.checks)
+    text = describe_decay(result, None, "bq/m3", "de")[0]
+    assert "Fenster instabil" in text and "(Fenster)" not in text
+    title = decay_spec(series, result).title
+    assert "Fenster instabil" in title
+    assert f"{result.half_life_window_sigma:.1f}" not in title
+
+
+def test_stable_window():
+    result = fit_decay(synthetic())
+    assert not result.window_unstable
+    assert not any(check.name == "window" for check in result.checks)
+
+
 def test_too_few_points():
     with pytest.raises(RadonlabError):
         fit_decay(synthetic(), DecayOptions(start_h=100, end_h=103))

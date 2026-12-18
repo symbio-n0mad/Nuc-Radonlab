@@ -32,11 +32,16 @@ class StatsPanel(QTableWidget):
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setAlternatingRowColors(True)
         self.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        # Schmale Seitenleiste: eine Spalte über die ganze Breite, lange Werte umbrechen.
-        self.horizontalHeader().setSectionResizeMode(
-            QHeaderView.ResizeMode.Stretch if only_current
-            else QHeaderView.ResizeMode.ResizeToContents
-        )
+        header = self.horizontalHeader()
+        if only_current:
+            # Schmale Seitenleiste: Bezeichnung und Wert als zwei Spalten. Die Bezeichnungen
+            # stünden sonst im Zeilenkopf, der so breit wird wie die längste und dem Wert
+            # kaum Platz lässt. Lange Bezeichnungen und Werte brechen um.
+            self.verticalHeader().hide()
+            header.setStretchLastSection(False)
+            header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        else:
+            header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.setWordWrap(only_current)
         self._pending: dict[int, tuple] = {}
         workspace.entries_changed.connect(self.refresh)
@@ -74,6 +79,9 @@ class StatsPanel(QTableWidget):
         rows = [summary_rows(entry.summary, unit, tz, lang) for entry in ready]
         labels = [label for label, _ in rows[0]] if rows else []
         self.clear()
+        if self.only_current:
+            self._fill_sidebar(entries, rows[0] if rows else [], lang)
+            return
         self.setColumnCount(len(entries))
         self.setRowCount(len(labels) if labels else (1 if entries else 0))
         self.setHorizontalHeaderLabels([entry.name for entry in entries])
@@ -83,9 +91,39 @@ class StatsPanel(QTableWidget):
                 self.setItem(0, column, QTableWidgetItem(tr("computing", lang)))
                 continue
             for row, (_, text) in enumerate(rows[ready.index(entry)]):
-                cell = QTableWidgetItem(text)
-                cell.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                self.setItem(row, column, cell)
+                self.setItem(row, column, _value_item(text))
+
+    def _fill_sidebar(self, entries: list, rows: list[tuple[str, str]], lang: str) -> None:
+        """Eine Reihe als Liste: links die Bezeichnung, rechts der Wert."""
+        self.setColumnCount(2 if entries else 0)
+        if not entries:
+            self.setRowCount(0)
+            return
+        self.setHorizontalHeaderLabels([entries[0].name, ""])
+        if not rows:
+            self.setRowCount(1)
+            self.setItem(0, 0, QTableWidgetItem(tr("computing", lang)))
+            return
+        header = self.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
+        self.setRowCount(len(rows))
+        for row, (label, text) in enumerate(rows):
+            self.setItem(row, 0, QTableWidgetItem(label))
+            self.setItem(row, 1, _value_item(text))
+        self._fit_value_column()
+
+    def _fit_value_column(self) -> None:
+        """Wertespalte so breit wie der längste Wert, höchstens gut die halbe Breite."""
+        if self.only_current and self.columnCount() == 2:
+            width = self.viewport().width()
+            wanted = self.sizeHintForColumn(1)
+            self.horizontalHeader().resizeSection(1, max(60, min(wanted, int(width * 0.55))))
+            self.resizeRowsToContents()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt-Namensschema
+        super().resizeEvent(event)
+        self._fit_value_column()
 
     def _done(self, key: int, summary) -> None:
         self._pending.pop(key, None)
@@ -96,3 +134,9 @@ class StatsPanel(QTableWidget):
         for column in range(self.columnCount()):
             if self.horizontalHeaderItem(column).text() == self.workspace.get(key).name:
                 self.setItem(0, column, QTableWidgetItem(error))
+
+
+def _value_item(text: str) -> QTableWidgetItem:
+    cell = QTableWidgetItem(text)
+    cell.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    return cell

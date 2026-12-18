@@ -93,7 +93,13 @@ def test_loading_fills_list_plot_and_metrics(qtbot, window):
     assert window.series_panel.list.count() == 2
     assert "HWZ-hermetisch-Fass" in window.plot_view.banner.text()  # ohne Uhrzeit
     wait_for_summaries(qtbot, window)
-    assert window.stats_panel.columnCount() == 1  # Seitenleiste: nur die ausgewählte Reihe
+    # Seitenleiste: nur die ausgewählte Reihe, Bezeichnung und Wert als eigene Spalten
+    sidebar = window.stats_panel
+    assert sidebar.columnCount() == 2 and sidebar.verticalHeader().isHidden()
+    sidebar_labels = [sidebar.item(row, 0).text() for row in range(sidebar.rowCount())]
+    mean = sidebar.item(sidebar_labels.index("Mittelwert"), 1).text()
+    assert "Bq/m³" in mean
+    assert sidebar.columnWidth(1) >= sidebar.fontMetrics().horizontalAdvance(mean)
     assert window.compare_panel.columnCount() == 2  # Vergleich: alle sichtbaren
     labels = [window.compare_panel.verticalHeaderItem(row).text()
               for row in range(window.compare_panel.rowCount())]

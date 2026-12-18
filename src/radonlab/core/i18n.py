@@ -106,6 +106,13 @@ _TEXTS = {
         "Scheinbare Halbwertszeit: {t:.2f} h ± {stat:.2f} (stat.) ± {win:.2f} (Fenster)",
         "Apparent half-life: {t:.2f} h ± {stat:.2f} (stat.) ± {win:.2f} (window)",
     ),
+    "half_life_line_unstable": (
+        "Scheinbare Halbwertszeit: {t:.2f} h ± {stat:.2f} (stat.), Fensterunsicherheit "
+        "unbestimmt (Fenster instabil)",
+        "Apparent half-life: {t:.2f} h ± {stat:.2f} (stat.), window uncertainty "
+        "undetermined (window unstable)",
+    ),
+    "window_unstable": ("Fenster instabil", "window unstable"),
     "radon_ratio_line": (
         "Radon-222 allein: {t} h ({source}); gemessen sind {ratio:.1%} davon",
         "Radon-222 alone: {t} h ({source}); measured {ratio:.1%} of it",

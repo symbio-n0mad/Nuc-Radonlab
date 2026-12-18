@@ -682,9 +682,13 @@ def decay_spec(series: Series, result: DecayResult, unit: str = BQ_M3, lang: str
         references=[ReferenceLine(0.0, "0"), ReferenceLine(2.0, "+2"), ReferenceLine(-2.0, "−2")],
         y_from_zero=False,
     )
+    if result.window_unstable:
+        half_life = (f"T½ = {result.half_life_h:.1f} ± {result.half_life_sigma:.1f} h "
+                     f"({tr('window_unstable', lang)})")
+    else:
+        half_life = f"T½ = {result.half_life_h:.1f} ± {result.half_life_total_sigma:.1f} h"
     return PanelSpec(
-        title=f"{series.name}: {tr('title_decay', lang)}  ·  "
-              f"T½ = {result.half_life_h:.1f} ± {result.half_life_total_sigma:.1f} h",
+        title=f"{series.name}: {tr('title_decay', lang)}  ·  {half_life}",
         panels=[main, residual],
         heights=(3, 1),
     )
