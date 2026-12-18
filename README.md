@@ -30,6 +30,19 @@ Freiburg. Die Wetterdaten lädt radonlab selbst vom Deutschen Wetterdienst nach.
 *Die Heatmap zeigt jede Stunde als Farbfläche: Tage untereinander, Uhrzeit nach rechts. Tagesgang
 und Phasen mit hohen oder niedrigen Werten fallen sofort auf.*
 
+![Tagesgang als Polarplot mit 12-h-Uhr](docs/bilder/polar-12h.png)
+
+*Der Tagesgang als Polarplot mit 12-h-Uhr: Ein Tag sind zwei Umdrehungen, durchgezogen 0–12 Uhr,
+gestrichelt 12–24 Uhr. Die Fläche zeigt die mittleren 50 % der Werte. Im Büro liegt das Maximum
+zwischen 9 und 10 Uhr, das Minimum zwischen 12 und 13 Uhr (Spanne 14 Bq/m³, Rotationstest
+p = 0,036).*
+
+![Periodogramm: Amplitude nach Periodendauer](docs/bilder/periodogramm.png)
+
+*Das Periodogramm zerlegt den Verlauf in Schwingungen. Am deutlichsten ist der Wochenrhythmus
+(7 Tage, 17 Bq/m³), kleiner sind Tagesgang (24 h) und Halbtagesgang (12 h). Die großen Amplituden
+ganz rechts gehören zum jahreszeitlichen Verlauf.*
+
 ## Installation
 
 Für die Nutzung, aus einem fertigen Wheel (Linux; Windows siehe Doku, Kapitel „Installation“):
