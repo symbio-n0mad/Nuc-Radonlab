@@ -19,6 +19,8 @@ DEFAULTS = {
     "last_dir": "",
     "clean_exit": "1",
     "device_simulate": "0",
+    "device_keep_open": "1",
+    "device_background": "1",
     "log_dir": "",
     "nucdb_path": "",
 }

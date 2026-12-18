@@ -221,6 +221,7 @@ class SimulatorBackend:
         self.clock = clock or SimClock()
         self.devices = devices if devices is not None else demo_devices(self.clock.now())
         self.delay = delay
+        self.keep_open = False
 
     def find(self, address: str) -> SimulatedDevice:
         for device in self.devices:
@@ -234,6 +235,12 @@ class SimulatorBackend:
 
     def client(self, address: str) -> _SimClient:
         return _SimClient(self, address)
+
+    def is_open(self, address: str) -> bool:
+        return False
+
+    async def close(self, address: str | None = None) -> None:
+        return None
 
     def now(self) -> pd.Timestamp:
         return self.clock.now()

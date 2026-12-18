@@ -4,6 +4,19 @@ Bluetooth arbeitet mit ``asyncio``. Damit die Oberfläche nicht hängt, läuft e
 Ereignisschleife in einem Hintergrund-Thread (:class:`AsyncThread`). Ergebnisse kommen über ein
 Qt-Signal zurück in den Hauptthread.
 
+Verbindung und Status
+---------------------
+
+Jeder Befehl braucht etwa 1 s, das Verbinden 6 bis 16 s (siehe :mod:`radonlab.device.bluetooth`).
+Darum hält die Oberfläche Verbindungen offen (Menü Werkzeuge, „Geräteverbindung offen halten“);
+dann kommt der Status in etwa 2 s. Solange radonlab verbunden ist, kommt die Handy-App nicht an
+das Gerät. Ausschalten trennt sofort.
+
+Außerdem fragt sie den Status aller gefundenen Geräte im Hintergrund ab, gleich nach der Suche
+und dann alle 10 Minuten (abschaltbar im selben Menü). „Status“ zeigt sofort den gemerkten Stand
+mit seinem Alter und liest nur nach, was sich seither geändert hat. Auch eine laufende
+Aufzeichnung erneuert den gemerkten Stand.
+
 Aufzeichnungen landen als CSV im Ordner ``~/radonlab/live`` (Einstellung ``log_dir``).
 Jede neue Zeile aktualisiert zwei Reihen im Arbeitsbereich: den Gerätewert und die
 Konzentration aus den Impulsen (siehe :mod:`radonlab.device.logger`). Geladene Historien werden
@@ -17,7 +30,8 @@ import threading
 from collections.abc import Callable, Coroutine
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -38,7 +52,7 @@ from radonlab.analysis.saturation import mark_saturation
 from radonlab.cli.device import log_name
 from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import tr
-from radonlab.device.base import ALARM_INTERVALS, Backend, DeviceInfo
+from radonlab.device.base import ALARM_INTERVALS, Backend, DeviceInfo, DeviceStatus
 from radonlab.device.logger import DEFAULT_POLL_S, LiveLogger, LogRecord, read_live_log
 from radonlab.device.service import (
     apply_settings,
@@ -53,6 +67,10 @@ from radonlab.gui.workspace import Workspace
 
 #: Zeitraffer des Simulators in der Oberfläche: ein 10-Minuten-Wert alle 10 Sekunden.
 SIM_SPEED = 60.0
+#: Abstand der Statusabfragen im Hintergrund (das Gerät erneuert seinen Wert alle 10 min).
+BACKGROUND_S = 600.0
+#: Ein gemerkter Status, der jünger ist, wird bei „Status“ nicht nachgelesen.
+FRESH_S = 60.0
 
 
 def default_log_dir() -> Path:
@@ -75,6 +93,9 @@ class AsyncThread(QObject):
     def submit(self, coroutine: Coroutine, on_done: Callable | None = None,
                on_error: Callable[[str], None] | None = None) -> None:
         """Führt ``coroutine`` aus und ruft danach ``on_done`` oder ``on_error`` auf."""
+        if not self._thread.is_alive():  # schon beendet, etwa beim zweiten Schließen
+            coroutine.close()
+            return
         future = asyncio.run_coroutine_threadsafe(coroutine, self.loop)
 
         def finished(done) -> None:
@@ -166,7 +187,11 @@ class DevicePanel(QWidget):
         self.backend_factory = backend_factory or _default_backend
         self.runner = AsyncThread(self)
         self.backend: Backend | None = None
-        self.statuses: dict[str, dict] = {}
+        #: Zuletzt gelesener Status je Adresse (auch aus Hintergrund und Aufzeichnung)
+        self.statuses: dict[str, DeviceStatus] = {}
+        #: Adressen mit laufender Hintergrundabfrage und solche, deren letzte fehlschlug
+        self._polling: set[str] = set()
+        self._poll_failed: set[str] = set()
         #: Adresse → Seriennummer aus dem Bluetooth-Namen
         self.labels: dict[str, str] = {}
         #: Laufende Aufzeichnungen: Adresse → (Logger, Stopp-Ereignis, Schlüssel der Reihen)
@@ -200,6 +225,19 @@ class DevicePanel(QWidget):
         self.buttons["dev_settings"].clicked.connect(self.edit_settings)
         self.buttons["dev_log"].clicked.connect(self.toggle_log)
         self.list.currentItemChanged.connect(lambda *_: self._enable())
+
+        self.act_keep_open = QAction(self, checkable=True)
+        self.act_keep_open.setData("act_dev_keep_open")
+        self.act_keep_open.setChecked(settings.get("device_keep_open") == "1")
+        self.act_keep_open.toggled.connect(self._keep_open_toggled)
+        self.act_background = QAction(self, checkable=True)
+        self.act_background.setData("act_dev_background")
+        self.act_background.setChecked(settings.get("device_background") == "1")
+        self.act_background.toggled.connect(self._background_toggled)
+        self.background_timer = QTimer(self, interval=int(BACKGROUND_S * 1000))
+        self.background_timer.timeout.connect(self.poll_background)
+        if self.act_background.isChecked():
+            self.background_timer.start()
         self.retranslate()
 
     # Hilfen
@@ -214,12 +252,15 @@ class DevicePanel(QWidget):
     def _backend(self) -> Backend:
         if self.backend is None:
             self.backend = self.backend_factory(self.simulate.isChecked())
+            self.backend.keep_open = self.act_keep_open.isChecked()
         return self.backend
 
     def _simulate_toggled(self, checked: bool) -> None:
         self.settings.set("device_simulate", "1" if checked else "0")
         self.stop_all()
+        self._disconnect()
         self.backend = None
+        self.statuses.clear()
         self.list.clear()
         self._enable()
 
@@ -242,7 +283,41 @@ class DevicePanel(QWidget):
         self.buttons["dev_log"].setText(tr("dev_log_stop" if logging else "dev_log_start",
                                            self.lang))
 
+    def _disconnect(self) -> None:
+        if self.backend is not None:
+            self.runner.submit(self.backend.close(), None, self._error)
+
+    def _keep_open_toggled(self, checked: bool) -> None:
+        self.settings.set("device_keep_open", "1" if checked else "0")
+        if self.backend is not None:
+            self.backend.keep_open = checked
+            if not checked:
+                self._disconnect()
+                self.message(tr("dev_disconnected", self.lang))
+
+    def _background_toggled(self, checked: bool) -> None:
+        self.settings.set("device_background", "1" if checked else "0")
+        if checked:
+            self.background_timer.start()
+            self.poll_background()
+        else:
+            self.background_timer.stop()
+
+    def _addresses(self) -> list[str]:
+        return [self.list.item(row).data(Qt.ItemDataRole.UserRole)
+                for row in range(self.list.count())]
+
+    def _reading(self, address: str) -> str:
+        """Hinweis vor einem Zugriff: bei offener Verbindung geht es schneller."""
+        backend = self._backend()
+        return tr("dev_reading" if backend.is_open(address) else "dev_connecting", self.lang)
+
     def retranslate(self) -> None:
+        for action in (self.act_keep_open, self.act_background):
+            action.setText(tr(action.data(), self.lang))
+            tip = tr(action.data().replace("act_", "tip_", 1), self.lang)
+            action.setToolTip(tip)
+            action.setStatusTip(tip)
         self.simulate.setText(tr("dev_simulator", self.lang))
         self.scan_button.setText(tr("dev_scan", self.lang))
         for key, button in self.buttons.items():
@@ -274,23 +349,66 @@ class DevicePanel(QWidget):
             self.list.setCurrentRow(0)
         self.message(tr("dev_found", self.lang, n=len(devices)))
         self._enable()
+        if self.act_background.isChecked():
+            self.poll_background()
+
+    def _age(self, status: DeviceStatus) -> float:
+        return (self._backend().now() - status.read_at).total_seconds()
+
+    def poll_background(self) -> None:
+        """Liest still den Status aller gefundenen Geräte, damit „Status“ sofort etwas zeigt."""
+        if self.backend is None:
+            return
+        for address in self._addresses():
+            if address in self._polling or address in self.loggers:
+                continue  # eine Aufzeichnung liest ohnehin regelmäßig
+            self._polling.add(address)
+
+            def done(status, address=address) -> None:
+                self._polling.discard(address)
+                self._poll_failed.discard(address)
+                self.statuses[address] = status
+
+            def failed(text: str, address=address) -> None:
+                self._polling.discard(address)
+                if address not in self._poll_failed:  # nicht alle 10 min dieselbe Meldung
+                    self._poll_failed.add(address)
+                    self.message(tr("dev_background_failed", self.lang, error=text))
+
+            self.runner.submit(read_status(self.backend, address), done, failed)
 
     def show_status(self) -> None:
+        """Zeigt den gemerkten Stand sofort; ist er älter als eine Minute, liest es nach."""
         address = self.selected()
         if address is None:
             return
+        tz = self.settings.tz
+        cached = self.statuses.get(address)
+        if cached is not None:
+            lines = format_status(cached, tz)
+            self.message("\n".join(lines[:-1] + [tr(
+                "dev_cached", self.lang, time=f"{cached.read_at.tz_convert(tz):%H:%M:%S}",
+                minutes=f"{self._age(cached) / 60:.0f}")]))
+            if self._age(cached) < FRESH_S:
+                return
 
         def done(status) -> None:
-            self.statuses[address] = status.raw
-            self.message("\n".join(format_status(status, self.settings.tz)))
+            self.statuses[address] = status
+            fresh = format_status(status, tz)
+            if cached is None:
+                self.message("\n".join(fresh))
+                return
+            changed = [line for line, old in zip(fresh[:-1], lines[:-1], strict=True)
+                       if line != old]
+            self.message("\n".join([fresh[-1]] + (changed or [tr("dev_unchanged", self.lang)])))
 
-        self.message(tr("dev_connecting", self.lang))
+        self.message(self._reading(address))
         self.runner.submit(read_status(self._backend(), address), done, self._error)
 
     def beep(self) -> None:
         address = self.selected()
         if address is not None:
-            self.message(tr("dev_connecting", self.lang))
+            self.message(self._reading(address))
             self.runner.submit(beep(self._backend(), address),
                                lambda _: self.message(tr("dev_beeped", self.lang)), self._error)
 
@@ -302,7 +420,7 @@ class DevicePanel(QWidget):
 
         def done(result) -> None:
             series, status = result
-            self.statuses[address] = status.raw
+            self.statuses[address] = status
             folder = self.log_dir()
             folder.mkdir(parents=True, exist_ok=True)
             serial = str(series.metadata.get("serial", ""))[-4:]
@@ -318,20 +436,25 @@ class DevicePanel(QWidget):
         self.runner.submit(read_history(self._backend(), address), done, self._error)
 
     def edit_settings(self) -> None:
-        """Liest erst die jetzigen Einstellungen, damit der Dialog nichts Falsches vorgibt."""
+        """Liest erst die jetzigen Einstellungen, damit der Dialog nichts Falsches vorgibt.
+
+        Ein gemerkter Status genügt nicht: Die Handy-App kann sie inzwischen geändert haben, und
+        „OK“ würde das überschreiben.
+        """
         address = self.selected()
         if address is None:
             return
 
         def ready(status) -> None:
-            self.statuses[address] = status.raw
+            self.statuses[address] = status
             self._settings_dialog(address)
 
-        self.message(tr("dev_connecting", self.lang))
+        self.message(self._reading(address))
         self.runner.submit(read_status(self._backend(), address), ready, self._error)
 
     def _settings_dialog(self, address: str) -> None:
-        dialog = SettingsDialog(self.statuses.get(address), self.lang, self)
+        status = self.statuses.get(address)
+        dialog = SettingsDialog(status.raw if status is not None else None, self.lang, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         backend = self._backend()
@@ -339,11 +462,11 @@ class DevicePanel(QWidget):
         level, interval = dialog.level.value(), dialog.interval.currentData()
 
         def done(status) -> None:
-            self.statuses[address] = status.raw
+            self.statuses[address] = status
             self.message(tr("dev_settings_done", self.lang))
             self.message(format_status(status, self.settings.tz)[4])  # Anzeige und Alarm
 
-        self.message(tr("dev_connecting", self.lang))
+        self.message(self._reading(address))
         self.runner.submit(apply_settings(backend, address, unit, enabled, level, interval),
                            done, self._error)
 
@@ -385,6 +508,8 @@ class DevicePanel(QWidget):
         if address not in self.loggers:
             return
         logger, stop, keys = self.loggers[address]
+        if logger.last_status is not None:
+            self.statuses[address] = logger.last_status
         try:
             fresh = read_live_log(logger.path.read_text(encoding="utf-8"), logger.path.stem)
         except RadonlabError:
@@ -411,8 +536,10 @@ class DevicePanel(QWidget):
             self.stop_log(address)
 
     def shutdown(self) -> None:
-        """Beendet Aufzeichnungen und die Ereignisschleife (beim Schließen des Fensters)."""
+        """Beendet Aufzeichnungen, trennt und beendet die Ereignisschleife (beim Schließen)."""
+        self.background_timer.stop()
         self.stop_all()
+        self._disconnect()
         self.runner.stop()
 
 

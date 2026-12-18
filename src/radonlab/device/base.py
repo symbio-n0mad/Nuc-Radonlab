@@ -90,10 +90,20 @@ class Backend(Protocol):
 
     #: Kurzname für Anzeigen, etwa ``"Bluetooth"``.
     label: str
+    #: Verbindungen nach einem Zugriff offen halten
+    keep_open: bool
 
     async def discover(self, timeout: float = 10.0) -> list[DeviceInfo]: ...
 
     def client(self, address: str) -> DeviceClient: ...
+
+    def is_open(self, address: str) -> bool:
+        """Ist das Gerät schon verbunden (der nächste Zugriff spart das Verbinden)?"""
+        ...
+
+    async def close(self, address: str | None = None) -> None:
+        """Trennt offene Verbindungen, eine oder alle."""
+        ...
 
     def now(self) -> pd.Timestamp:
         """Aktuelle Zeit in UTC (beim Simulator die simulierte)."""

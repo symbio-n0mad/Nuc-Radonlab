@@ -1,6 +1,7 @@
 """Geräteschicht mit Simulator: Status, Historie, Einstellungen, Aufzeichnung und CLI."""
 
 import asyncio
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -300,6 +301,132 @@ def test_history_v1_keeps_status_notification_and_rounds_like_the_app(stale):
     assert history["values_bq_m3"] == [value * 37 // 100 for value in raw]
     assert len(history["values_pci_l"]) == 25
     assert ("aus", bluetooth.V1_STATUS) == fake.log[-1]
+
+
+#: Antworten eines RD200 (SN0489, Firmware V1.2.4) vom 18.12.2026, je Kennung
+RD200_STATUS = {code: bytes.fromhex(text) for code, text in {
+    0x50: "5010295c7f4000000000000000000b001a000000",
+    0x51: "510e0200ff0200008a790800b5b582401a000000",
+    0xA4: "a40e3230323030323034534e303438391a000000",
+    0xA6: "a603524532cdcc4c3f6666863fb582401a000000",
+    0xA8: "a8060552443230303034534e303438391a000000",
+    0xAC: "ac070101c3f5bc410634534e303438391a000000",
+    0xAF: "af0756312e322e340a00000000000b001a000000",
+    0xE8: "e80bbd0e33cdcc4c3f6666863fb582401a000000",
+}.items()}
+
+
+class FakeRD200:
+    """BleakClient-Ersatz: beantwortet jeden Befehl mit den Nachrichten wie das Gerät."""
+
+    replies = {0x10: (0xA4, 0xA8, 0xAC, 0x50, 0x51, 0xE8), 0xAF: (0xAF,), 0xA6: (0xA6,)}
+
+    def __init__(self):
+        from radonlab.device import bluetooth
+
+        self.handlers, self.writes, self.notify_on = {}, [], 0
+        self.services = SimpleNamespace(
+            get_service=lambda uuid: object() if uuid == bluetooth.V1_SERVICE else None)
+
+    async def start_notify(self, uuid, handler):
+        self.handlers[uuid] = handler
+        self.notify_on += 1
+
+    async def stop_notify(self, uuid):
+        self.handlers.pop(uuid)
+
+    async def write_gatt_char(self, uuid, command):
+        from radonlab.device import bluetooth
+
+        self.writes.append(command[0])
+        for code in self.replies.get(command[0], ()):
+            self.handlers[bluetooth.V1_STATUS](None, bytearray(RD200_STATUS[code]))
+
+
+def test_status_v1_asks_static_parts_once():
+    from radonlab.device import bluetooth
+
+    fake, static = FakeRD200(), {}
+    first = run(bluetooth.status_v1(fake, static))
+    assert fake.writes == [0x10, 0xAF, 0xA6]
+    assert first["serial"] == "RE22002040489" and first["firmware_version"] == "V1.2.4"
+    assert first["latest_bq_m3"] == 148 and first["uptime_minutes"] == 767
+    assert first["display_unit"] == "bq/m3" and first["alarm_enabled"]
+    assert first["alarm_interval_minutes"] == 60
+    fake.writes.clear()
+    second = run(bluetooth.status_v1(fake, static))
+    assert fake.writes == [0x10]  # Firmware und Baureihe sind gemerkt
+    assert second == first
+
+
+def test_bluetooth_keeps_connection_open(monkeypatch):
+    from radonlab.device import bluetooth
+
+    connects, closes = [], []
+
+    class FakeClient:
+        def __init__(self, address, **options):
+            self.client, self.is_connected = FakeRD200(), False
+
+        async def __aenter__(self):
+            connects.append(1)
+            self.is_connected = True
+            return self
+
+        async def __aexit__(self, *args):
+            closes.append(1)
+            self.is_connected = False
+
+        async def beep(self):
+            self.client.writes.append(0xA1)
+
+    async def no_bluez(address, adapter):
+        return None
+
+    monkeypatch.setattr(bluetooth, "_module", lambda: SimpleNamespace(RadonEyeClient=FakeClient))
+    monkeypatch.setattr(bluetooth, "_connected_device", no_bluez)
+    backend = bluetooth.BluetoothBackend(keep_open=True)
+    for _ in range(3):
+        assert run(read_status(backend, "AA")).serial == "RE22002040489"
+    run(beep(backend, "AA"))
+    assert len(connects) == 1 and not closes and backend.is_open("AA")
+    link = backend._links["AA"]
+    assert link.bleak.notify_on == 1  # Benachrichtigung bleibt an
+    assert link.bleak.writes == [0x10, 0xAF, 0xA6, 0x10, 0x10, 0xA1]
+
+    link.client.is_connected = False  # vom Gerät getrennt
+    run(read_status(backend, "AA"))
+    assert len(connects) == 2
+    run(backend.close())
+    assert len(closes) == 1 and not backend.is_open("AA")
+
+    backend.keep_open = False
+    run(read_status(backend, "AA"))
+    assert len(connects) == 3 and len(closes) == 2 and not backend.is_open("AA")
+
+
+def test_takes_over_connection_left_by_a_crash(monkeypatch):
+    """BlueZ hält die Verbindung eines abgestürzten radonlab; das Gerät wirbt dann nicht mehr."""
+    pytest.importorskip("bleak")
+    from bleak.backends.bluezdbus import manager
+
+    from radonlab.device import bluetooth
+
+    device = {"Address": "F4:4D:33:33:75:B9", "Name": "FR:R20:SN0489", "Connected": True}
+    fake = SimpleNamespace(_properties={
+        "/org/bluez/hci0": {"org.bluez.Adapter1": {}},
+        "/org/bluez/hci0/dev_F4_4D_33_33_75_B9": {"org.bluez.Device1": device},
+    })
+
+    async def get_manager():
+        return fake
+
+    monkeypatch.setattr(manager, "get_global_bluez_manager", get_manager)
+    found = run(bluetooth._connected_device("f4:4d:33:33:75:b9", "hci0"))
+    assert found.details["path"] == "/org/bluez/hci0/dev_F4_4D_33_33_75_B9"
+    assert run(bluetooth._connected_device("F4:4D:33:33:75:B9", "hci1")) is None
+    device["Connected"] = False
+    assert run(bluetooth._connected_device("F4:4D:33:33:75:B9", None)) is None
 
 
 def test_cli_device_commands(tmp_path, capsys):

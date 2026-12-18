@@ -447,6 +447,27 @@ TEXTS = {
     "dev_error": ("Fehler", "Error"),
     "dev_connecting": ("Verbinde, das dauert etwa 10 bis 30 Sekunden …",
                        "Connecting, this takes about 10 to 30 seconds …"),
+    "dev_reading": ("Lese vom Gerät …", "Reading from the device …"),
+    "dev_cached": ("Stand {time} (vor {minutes} min)", "As of {time} ({minutes} min ago)"),
+    "dev_unchanged": ("Sonst unverändert.", "Otherwise unchanged."),
+    "dev_disconnected": ("Verbindung getrennt; die Handy-App kommt wieder an das Gerät.",
+                         "Disconnected; the phone app can reach the device again."),
+    "dev_background_failed": ("Hintergrundabfrage: {error}", "Background query: {error}"),
+    "act_dev_keep_open": ("Geräteverbindung offen halten", "Keep device connection open"),
+    "tip_dev_keep_open": (
+        "Befehle wirken dann in 1 bis 2 Sekunden statt nach 10 bis 30. Solange radonlab "
+        "verbunden ist, kommt die Handy-App nicht an das Gerät.",
+        "Commands then take 1 to 2 seconds instead of 10 to 30. While radonlab is connected, "
+        "the phone app cannot reach the device.",
+    ),
+    "act_dev_background": ("Gerätestatus alle 10 min abfragen",
+                           "Query device status every 10 min"),
+    "tip_dev_background": (
+        "Liest den Status aller gefundenen Geräte nach der Suche und alle 10 Minuten. "
+        "„Status“ zeigt ihn dann sofort.",
+        "Reads the status of all found devices after a scan and every 10 minutes, so that "
+        "“Status” shows it at once.",
+    ),
     "dev_beeped": ("Gepiept.", "Beeped."),
     "dev_reading_history": ("Lese Historie, das kann einige Minuten dauern …",
                             "Reading history, this may take a few minutes …"),

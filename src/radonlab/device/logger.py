@@ -8,7 +8,8 @@ Ablauf
 ------
 
 1. Alle ``poll_s`` Sekunden (Standard 120 s) kurz verbinden, Status lesen, trennen. Die kurze
-   Verbindung lässt Platz für weitere Geräte und für die Handy-App.
+   Verbindung lässt Platz für weitere Geräte und für die Handy-App. Hält die Anbindung
+   Verbindungen offen (``keep_open``, in der Oberfläche die Voreinstellung), bleibt sie bestehen.
 2. Die Laufzeit :math:`u` bestimmt das Intervall :math:`\lfloor u/10 \rfloor`. Ist es neu, wird
    eine Zeile geschrieben. Ihr Zeitpunkt ist das Ende des letzten abgeschlossenen Intervalls,
    :math:`t_\text{lesen} - (u \bmod 10)` min.
@@ -111,6 +112,8 @@ class LiveLogger:
         self.on_error = on_error or (lambda message: None)
         self.sleep = sleep
         self.records: list[LogRecord] = []
+        #: Der zuletzt gelesene Status, auch wenn er keine neue Zeile ergab
+        self.last_status: DeviceStatus | None = None
         self.errors = 0
         self._last_slot: int | None = None
         self._last_time: pd.Timestamp | None = None
@@ -145,6 +148,7 @@ class LiveLogger:
             self.errors += 1
             self.on_error(str(error))
             return None
+        self.last_status = status
         record = record_from(status)
         slot = record.uptime_min // 10
         lines = ""

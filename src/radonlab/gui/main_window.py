@@ -331,6 +331,10 @@ class MainWindow(QMainWindow):
         self.menu_data.addActions([self.act_open, self.act_weather, self.act_difference])
         self.menu_tools = bar.addMenu("")
         self.menu_tools.addActions([self.act_whatif, self.act_building, self.act_calibration])
+        self.menu_tools.addSeparator()
+        self.menu_tools.addActions([self.device_panel.act_keep_open,
+                                    self.device_panel.act_background])
+        self.menu_tools.setToolTipsVisible(True)
         self.menu_view = bar.addMenu("")
         self.submenus = {}
         for setting in ("unit", "theme", "language"):

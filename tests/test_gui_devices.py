@@ -71,7 +71,7 @@ def test_settings_start_from_device_values(qtbot, window, monkeypatch):
     panel.edit_settings()
     qtbot.waitUntil(lambda: "Einstellungen übertragen" in panel.output.toPlainText(),
                     timeout=TIMEOUT)
-    status = panel.statuses[address]
+    status = panel.statuses[address].raw
     assert status["display_unit"] == "pci/l" and status["alarm_enabled"]
     assert status["alarm_level_bq_m3"] == pytest.approx(870, abs=1)
     assert status["alarm_interval_minutes"] == 360
@@ -91,3 +91,26 @@ def test_live_recording_updates_workspace(qtbot, window):
     panel.toggle_log()
     assert not panel.loggers
     assert panel.buttons["dev_log"].text() == "Aufzeichnung starten"
+
+
+def test_background_status_cache_and_menu(qtbot, window):
+    panel = window.device_panel
+    assert {panel.act_keep_open, panel.act_background} <= set(window.menu_tools.actions())
+    assert panel.act_keep_open.isChecked() and panel.act_background.isChecked()
+    panel.scan()
+    qtbot.waitUntil(lambda: panel.list.count() == 2, timeout=TIMEOUT)
+    # Gleich nach der Suche im Hintergrund gelesen, ohne Ausgabe
+    qtbot.waitUntil(lambda: len(panel.statuses) == 2, timeout=TIMEOUT)
+    assert panel.background_timer.isActive()
+    assert "Laufzeit" not in panel.output.toPlainText()
+    panel.show_status()
+    assert "Stand " in panel.output.toPlainText()  # sofort, aus dem gemerkten Stand
+    # Im Zeitraffer ist er schnell älter als eine Minute: Es wird nachgelesen.
+    qtbot.waitUntil(lambda: "Ausgelesen" in panel.output.toPlainText(), timeout=TIMEOUT)
+
+    panel.act_background.setChecked(False)
+    assert not panel.background_timer.isActive()
+    assert window.settings.get("device_background") == "0"
+    panel.act_keep_open.setChecked(False)
+    assert not panel.backend.keep_open and window.settings.get("device_keep_open") == "0"
+    assert "Verbindung getrennt" in panel.output.toPlainText()

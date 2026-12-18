@@ -33,14 +33,30 @@ Andockfenster **Geräte** (links, neben „Messreihen“; Menü **Ansicht** blen
   10 Sekunden).
 * **Geräte suchen**, dann ein Gerät wählen.
 * **Status:** aktueller Wert, Impulse, Mittelwerte, Laufzeit, geschätzter Start, Einstellungen.
+  Ist ein gemerkter Stand da, erscheint er sofort mit seinem Alter. Ist er älter als eine
+  Minute, liest radonlab nach und zeigt darunter nur, was sich geändert hat.
 * **Historie laden:** alle Stundenwerte des Geräts als neue Reihe, mit Zeitanker (siehe unten).
   Eine Kopie im FTLAB-Format landet im Aufzeichnungsordner, damit die Rohdaten erhalten bleiben.
 * **Piepen:** lässt das Gerät piepen, etwa um es unter mehreren zu finden.
 * **Einstellungen:** Anzeigeeinheit und Alarm (Schwelle, Wiederholung 10 min, 1 h oder 6 h).
   radonlab liest zuerst die jetzigen Werte aus und zeigt nach dem Übertragen, was im Gerät steht.
+  Ein gemerkter Stand genügt dafür nicht: Die Handy-App kann die Werte inzwischen geändert haben.
 * **Aufzeichnung starten/beenden:** schreibt die 10-Minuten-Werte fortlaufend in eine CSV-Datei
   und zeigt sie als zwei Reihen im Verlauf, die mit jedem neuen Wert wachsen. Mehrere Geräte
   lassen sich gleichzeitig aufzeichnen.
+
+Im Menü **Werkzeuge** stehen zwei Schalter, beide voreingestellt an:
+
+* **Geräteverbindung offen halten:** Nach dem ersten Zugriff bleibt die Verbindung bestehen.
+  Dann kommt der Status in etwa 2 s, und ein Befehl wirkt nach etwa 1 s; ohne offene Verbindung
+  kommen 6 bis 16 s für das Verbinden dazu. **Solange radonlab verbunden ist, kommt die
+  Handy-App nicht an das Gerät.** Ausschalten trennt sofort, ebenso das Beenden von radonlab.
+  Endet radonlab ohne zu trennen (Absturz), hält BlueZ die Verbindung weiter, und das Gerät ist
+  bei einer Suche nicht mehr zu sehen. radonlab übernimmt eine solche Verbindung beim nächsten
+  Zugriff; ohne radonlab trennt ``bluetoothctl disconnect <Adresse>``.
+* **Gerätestatus alle 10 min abfragen:** liest den Status aller gefundenen Geräte gleich nach
+  der Suche und dann alle 10 Minuten, ohne Ausgabe. „Status“ zeigt ihn dann sofort. Schlägt eine
+  Abfrage fehl, steht das einmal im Fenster, nicht alle 10 Minuten wieder.
 
 Der Aufzeichnungsordner ist ``~/radonlab/live``. Gespeicherte Aufzeichnungen und Historien
 öffnet radonlab wie jede andere Messdatei.
@@ -150,6 +166,12 @@ Gerät, auch ein anderes RD200, kann anders kalibriert sein oder eine andere Fir
        zu je 10 Werten pro Sekunde (:func:`radonlab.device.bluetooth.history_v1`). Die Handy-App
        ist schneller, vermutlich durch ein kürzeres Bluetooth-Verbindungsintervall; das lässt sich
        unter Linux nur mit Administratorrechten einstellen.
+   * - Dauer von Verbindung und Befehlen
+     - Verbinden 6 bis 16 s, jeder Befehl etwa 1 s, Status 2 s
+     - Gemessen am 18.12.2026 (:mod:`radonlab.device.bluetooth`). Das Gerät bestätigt einen
+       Befehl erst im nächsten Verbindungsereignis; mehrere Befehle ohne Bestätigung beantwortet
+       es nur einmal. Der Status braucht nur Befehl 0x10, Firmware und Baureihe merkt sich
+       radonlab (:func:`radonlab.device.bluetooth.status_v1`).
    * - Abgebrochener Download
      - alte Nachrichten kommen beim nächsten Mal zuerst
      - Die Nachrichten tragen keine Nummer. radonlab wartet bis zum Ende der Übertragung und
