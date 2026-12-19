@@ -12,7 +12,7 @@ Es gibt drei Arten:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 import numpy as np
@@ -27,9 +27,10 @@ from radonlab.core.durations import format_hours
 from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import judge_p, tr
 from radonlab.core.quantities import RADON, axis_label, quantity
-from radonlab.core.series import DEFAULT_TZ, Flag, Series
+from radonlab.core.series import DEFAULT_TZ, Flag, Series, epoch_seconds
 from radonlab.core.units import BQ_M3, convert
 from radonlab.physics.decay import DecayResult
+from radonlab.plotting.gaps import AxisGaps
 
 #: Feste Farbzuordnung. Reihenfolge ist auf Farbfehlsichtigkeit geprüft, daher nie zyklisch.
 SERIES_COLORS = (
@@ -176,6 +177,8 @@ class PlotSpec:
     events: list[EventMark] = field(default_factory=list)
     notes: list[Note] = field(default_factory=list)
     gaps: list[tuple[float, float]] = field(default_factory=list)
+    #: Sprache der Datumsbeschriftung (Monatsnamen).
+    lang: str = "de"
 
 
 @dataclass
@@ -208,6 +211,7 @@ class HeatmapSpec:
     xlabel: str
     colorbar_label: str
     tz: str = DEFAULT_TZ
+    lang: str = "de"
 
 
 @dataclass
@@ -230,15 +234,48 @@ def _plot_values(series: Series, unit: str) -> np.ndarray:
     return np.where(hidden, np.nan, series.values_in(unit))
 
 
+def _window_sum(values: np.ndarray, half: int) -> np.ndarray:
+    """Summe von ``values[i - half]`` bis ``values[i + half]``; außerhalb zählt null."""
+    cumulative = np.concatenate(([0.0], np.cumsum(values)))
+    index = np.arange(values.size)
+    low = np.clip(index - half, 0, values.size)
+    high = np.clip(index + half + 1, 0, values.size)
+    return cumulative[high] - cumulative[low]
+
+
+def _shifted(values: np.ndarray, offset: int) -> np.ndarray:
+    """``values[i + offset]``; außerhalb der Reihe null."""
+    result = np.zeros_like(values)
+    if offset >= 0:
+        result[: values.size - offset] = values[offset:]
+    else:
+        result[-offset:] = values[: values.size + offset]
+    return result
+
+
 def _rolling_mean(values: np.ndarray, step_h: float, hours: float) -> np.ndarray:
-    """Zentriertes gleitendes Mittel über ``hours`` Stunden."""
+    """Zentriertes gleitendes Mittel über ``hours`` Stunden; fehlende Werte zählen nicht.
+
+    Bei einer ungeraden Anzahl :math:`w` von Werten im Fenster ist das Mittel symmetrisch zum
+    Wert in der Mitte. Bei gerader Anzahl reicht das Fenster :math:`w/2` Werte nach beiden Seiten,
+    die beiden Randwerte zählen halb (zentriertes 2×w-Mittel). Sonst läge das Mittel einen halben
+    Messabstand neben dem Zeitpunkt. Gerechnet wird nur, wo mindestens :math:`w/2` Werte da sind.
+    """
+    values = np.asarray(values, dtype=float)
     width = max(1, round(hours / step_h))
-    return (
-        pd.Series(values)
-        .rolling(width, center=True, min_periods=max(1, width // 2))
-        .mean()
-        .to_numpy()
-    )
+    finite = np.isfinite(values)
+    data = np.where(finite, values, 0.0)
+    weight = finite.astype(float)
+    half = width // 2
+    total, count = _window_sum(data, half), _window_sum(weight, half)
+    if width % 2 == 0:
+        total = total - 0.5 * (_shifted(data, -half) + _shifted(data, half))
+        norm = count - 0.5 * (_shifted(weight, -half) + _shifted(weight, half))
+    else:
+        norm = count
+    with np.errstate(invalid="ignore", divide="ignore"):
+        mean = total / norm
+    return np.where((count >= max(1, width // 2)) & (norm > 0), mean, np.nan)
 
 
 def _utc_naive(index: pd.DatetimeIndex) -> np.ndarray:
@@ -313,7 +350,12 @@ def timeseries_spec(
         ylabel=axis_label(series_list[0].quantity, unit, lang),
         x_kind="time" if is_time else "number",
         tz=tz,
+        lang=lang,
     )
+    # Ausgesparte Zeiträume fehlen schon vor dem Glätten, wie in der Oberfläche. Sonst flössen
+    # Werte aus dem ausgesparten Zeitraum in die geglättete Kurve daneben ein.
+    hidden_axis = AxisGaps([(start.timestamp(), end.timestamp()) for start, end in gaps]) \
+        if is_time else AxisGaps()
 
     for slot, series in enumerate(series_list):
         if is_time:
@@ -321,6 +363,8 @@ def timeseries_spec(
         else:
             x = series.elapsed_h / (24.0 if xaxis == "days" else 1.0)
         y = _plot_values(series, unit)
+        if hidden_axis:
+            y = np.where(hidden_axis.hidden(epoch_seconds(series.times)), np.nan, y)
         if smooth_h:
             spec.lines.append(Line(x, y, series.name, slot, "raw"))
             smoothed = _rolling_mean(y, series.step_h, smooth_h)
@@ -331,9 +375,17 @@ def timeseries_spec(
 
         saturated = (series.flags & Flag.SATURATED) != 0
         if saturated.any():
+            # Die Fläche deckt die Messintervalle ab, nicht nur die Zeitstempel; sonst wäre ein
+            # einzelner gesättigter Wert unsichtbar.
+            if is_time:
+                step = np.timedelta64(int(round(series.step_s * 1e6)), "us")
+            else:
+                step = series.step_h / (24.0 if xaxis == "days" else 1.0)
+            begin = x - step if series.stamp_at == "interval_end" else x
             edges = np.flatnonzero(np.diff(np.concatenate(([0], saturated.astype(int), [0]))))
             for first, stop in zip(edges[::2], edges[1::2], strict=True):
-                spec.bands.append(Band(x[first], x[stop - 1], tr("saturation", lang)))
+                spec.bands.append(Band(begin[first], begin[stop - 1] + step,
+                                       tr("saturation", lang)))
 
     spec.references = _references(thresholds, unit)
     if is_time:
@@ -517,6 +569,7 @@ def means_spec(
         x_kind="time",
         references=_references(thresholds, unit),
         tz=tz,
+        lang=lang,
     )
     as_bars = len(tables) == 1 and len(tables[0].labels) <= MAX_BARS
     for slot, table in enumerate(tables):
@@ -549,6 +602,8 @@ def heatmap_spec(
         raise RadonlabError(f"{series.name}: Die Heatmap braucht einen Start oder ein Ende.")
     local = mids.tz_localize(None)
     valid = series.valid_mask()
+    if not valid.any():
+        raise RadonlabError(f"{series.name}: Keine gültigen Messwerte.")
     frame = pd.DataFrame(
         {
             "day": local.normalize()[valid],
@@ -569,6 +624,7 @@ def heatmap_spec(
         xlabel=tr("axis_hour_of_day", lang),
         colorbar_label=axis_label(series.quantity, unit, lang),
         tz=tz,
+        lang=lang,
     )
 
 
@@ -601,6 +657,12 @@ def spectrum_spec(spectra: list[Spectrum], unit: str = BQ_M3, lang: str = "de") 
         spec.lines.append(
             Line(spectrum.period_h, convert(spectrum.amplitude, BQ_M3, unit), spectrum.name, slot)
         )
+        if spectrum.threshold is not None:
+            label = tr("noise_limit", lang, level=spectrum.confidence)
+            if len(spectra) > 1:
+                label = f"{spectrum.name}: {label}"
+            spec.lines.append(Line(spectrum.period_h, convert(spectrum.threshold, BQ_M3, unit),
+                                   label, slot, dashed=True, width=0.8))
     return spec
 
 
@@ -623,6 +685,7 @@ def decomposition_spec(result: Decomposition, unit: str = BQ_M3, lang: str = "de
                 x_kind="time",
                 lines=[Line(x, convert(values, BQ_M3, unit), tr(key, lang), 0)],
                 y_from_zero=key in ("panel_data", "panel_trend"),
+                lang=lang,
             )
         )
     shares = result.variance_shares()
@@ -726,6 +789,26 @@ def stacked_timeseries_spec(series_list: list[Series], unit: str = BQ_M3, tz: st
             panel.xlabel = ""
         panels.append(panel)
     return PanelSpec(title=tr("title", lang), panels=panels, share_x=True)
+
+
+def correlation_in_units(result: Correlation, a: Series, b: Series,
+                         radon_unit: str) -> Correlation:
+    """Rechnet Werte und Ausgleichsgerade einer Korrelation in die Anzeigeeinheiten um.
+
+    :func:`~radonlab.analysis.correlate.correlate` rechnet mit den Rohwerten, bei Radon also in
+    Bq/m³. Für die Anzeige in pCi/L werden ``x``, ``y``, Steigung und Achsenabschnitt
+    umgerechnet; die Korrelationen selbst ändern sich dadurch nicht.
+    """
+    def factor(series: Series) -> float:
+        if series.quantity != RADON:
+            return 1.0
+        return float(convert(1.0, series.unit, series.display_unit(radon_unit)))
+
+    fa, fb = factor(a), factor(b)
+    if fa == 1.0 and fb == 1.0:
+        return result
+    return replace(result, x=np.asarray(result.x) * fa, y=np.asarray(result.y) * fb,
+                   slope=result.slope * fb / fa, intercept=result.intercept * fb)
 
 
 def correlation_spec(result: Correlation, unit_a: str, unit_b: str, quantity_a: str,

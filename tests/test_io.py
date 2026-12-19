@@ -31,7 +31,7 @@ def test_module_history_both_notations(data_dir, filename):
     series = load(data_dir / filename)
     assert len(series) == 481
     assert series.anchor is None
-    assert series.values[:2].tolist() == [91.0, 75.0]
+    assert series.values[:2].tolist() == [91.0, 74.0]  # wie die App (values_pci_l), nicht 75
 
 
 def test_status_is_rejected(data_dir):
@@ -56,8 +56,10 @@ def test_missing_year_is_taken_from_other_date():
     text = ";Start: 29.7 18:15 Uhr\n;Ende: 4.8.2025 18:44 Uhr\nUnit: Bq/m3\n"
     text += "".join(f"{i + 1}) 5\n" for i in range(144))
     series = parse_ftlab(text, "t")
-    assert series.end_time == localize("2025-08-04 18:44")
-    assert series.notes == ["Kein Zeitabstand im Dateikopf, 1 h angenommen."]
+    # Das Ende rückt auf Start + 144 volle Stunden (siehe radonlab.io.ftlab).
+    assert series.end_time == localize("2025-08-04 18:15")
+    assert series.notes[0] == "Kein Zeitabstand im Dateikopf, 1 h angenommen."
+    assert "gesetzt" in series.notes[1]
 
 
 def test_contradicting_start_and_end_is_reported():
@@ -70,8 +72,8 @@ def test_end_wins_over_start_and_delay_is_reported():
     text = ";Start: 29.7 18:15\n;Ende: 4.8.2025 18:44\nUnit: Bq/m3\nTime step: 1hour\n"
     text += "".join(f"{i + 1}) 5\n" for i in range(143))
     series = parse_ftlab(text, "t")
-    assert series.times[-1] == localize("2025-08-04 18:44")
-    assert any("Verwendet wird das Ende" in note for note in series.notes)
+    assert series.times[-1] == localize("2025-08-04 18:15")
+    assert any("fehlenden liegen vermutlich am Anfang" in note for note in series.notes)
 
 
 def test_commented_header_lines():

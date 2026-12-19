@@ -26,6 +26,9 @@ Fitfenster
 
 * **Beginn:** nach dem letzten gesättigten Wert plus ein Schutzabstand (Standard 6 h), weil das
   Gerät knapp unter der Grenze noch flackert. Ohne Sättigung beginnt das Fenster am Maximum.
+  Gibt es mehrere gesättigte Abschnitte, gilt der längste ungesättigte Abschnitt dazwischen; das
+  Fenster endet dann spätestens einen Schutzabstand vor der nächsten Sättigung. Liegt der längste
+  Abschnitt vor der ersten Sättigung, beginnt es dort am Maximum.
 * **Ende:** dort, wo der abklingende Anteil :math:`A e^{-\lambda t}` nur noch so groß ist wie
   das Rauschen eines Einzelwerts beim Offset (Signal-Rausch-Verhältnis 1). Danach misst das Gerät
   nur noch Hintergrund. Diese Werte bestimmen fast nur noch :math:`B` und zeigen beim Büro- und
@@ -39,18 +42,37 @@ Gewichtung
 Jeder Wert hat die Unsicherheit aus der Zählstatistik
 (:func:`radonlab.analysis.stats.counting_sigma`). Sie wird aus dem **Modell** berechnet, nicht aus
 dem Messwert: Sonst bekämen zufällig niedrige Werte zu viel Gewicht. Dafür wird zweimal gefittet.
-Am Fass-Datensatz ergibt das :math:`\chi^2_\text{red} \approx 1{,}1`; die Gewichte passen also.
+Am Fass-Datensatz ergibt das :math:`\chi^2_\text{red} \approx 1{,}1`. Das ist keine unabhängige
+Bestätigung der Gewichte: Die wirksame Empfindlichkeit
+(:data:`~radonlab.analysis.stats.DEFAULT_SENSITIVITY_CPM_PER_PCI_L`) wurde am Rauschen eben dieses
+Datensatzes bestimmt.
 
 Unsicherheit
 ------------
 
 * **Statistisch:** aus der Kovarianzmatrix des Fits, skaliert mit :math:`\chi^2_\text{red}`, und
   fortgepflanzt: :math:`\sigma_T = T\,\sigma_\lambda / \lambda`.
-* **Fensterwahl:** Der Fit wird mit um 10, 20 und 30 % später beginnendem Fenster wiederholt. Die
-  größte Abweichung von :math:`T_\text{app}` ist die Fensterunsicherheit. Sie ist meist größer als
-  die statistische. Ist sie größer als :math:`T_\text{app}` selbst, fällt die Kurve im späteren
-  Teil des Fensters kaum noch ab; dann heißt das Ergebnis „Fenster instabil“ statt einer Zahl,
-  die beliebig groß werden kann.
+* **Korrelierte Abweichungen:** Die Kovarianzmatrix setzt unabhängige Werte voraus. Sind
+  aufeinanderfolgende Abweichungen korreliert, wird die statistische Unsicherheit mit
+  :math:`f = \sqrt{\tau}` vergrößert, :math:`\tau = 1 + 2\sum_k \rho_k`
+  (:func:`autocorrelation_factor`). :math:`\rho_k` ist die Autokorrelation der normierten
+  Abweichungen beim Abstand von :math:`k` Werten; die Summe bricht nach Geyer ab, sobald die Summe
+  zweier aufeinanderfolgender Glieder :math:`\rho_{2m} + \rho_{2m+1}` nicht mehr positiv ist.
+  :math:`f` ist nie kleiner als 1. Das ist eine Näherung für langsam veränderliche Modelle; am
+  Fass ergibt sie :math:`f \approx 1{,}24`.
+* **Fensterwahl:** Der Fit wird mit um 10, 20 und 30 % später beginnendem Fenster wiederholt. Ein
+  späteres Fenster enthält weniger Werte; schon das Rauschen verschiebt :math:`T_\text{app}` dann
+  im Mittel um :math:`\sqrt{\sigma_s^2 - \sigma^2}` (:math:`\sigma_s` statistische Unsicherheit
+  des späteren, :math:`\sigma` des ganzen Fensters). Als Fensterunsicherheit zählt nur der
+  Überschuss der Abweichungen :math:`d` darüber: :math:`d^2 - (\sigma_s^2 - \sigma^2)`, über die
+  drei Fenster nach ihrer Genauigkeit gewichtet gemittelt, davon die Wurzel, falls positiv
+  (:func:`window_excess`). Ohne echte Fensterabhängigkeit ist sie darum meist klein oder null.
+  Fällt die Kurve in einem späteren Fenster
+  nicht mehr deutlich ab (Rate nicht größer als ihre Unsicherheit) oder ist die
+  Fensterunsicherheit größer als :math:`T_\text{app}` selbst, heißt das Ergebnis
+  „Fenster instabil“ statt einer Zahl, die beliebig groß werden kann.
+* **Thoron, bekannter Anteil:** In den späteren Fenstern bleibt die Pb-212-Amplitude die des
+  ganzen Fensters, abgeklungen bis zum späteren Beginn.
 
 Prüfungen
 ---------
@@ -111,7 +133,7 @@ class DecayOptions:
         offset: ``"free"`` (wird gefittet), ``"zero"`` oder ein fester Wert in Bq/m³.
         thoron: ``"none"`` (Quelle ohne Thoron), ``"unknown"`` (Pb-212-Anteil wird mitgefittet)
             oder ``"known"`` (Anteil ``thoron_fraction`` am Signal zu Fensterbeginn).
-        thoron_fraction: Bekannter Anteil, 0 bis 1.
+        thoron_fraction: Bekannter Anteil, 0 bis unter 1.
         sensitivity: Empfindlichkeit für die Gewichte, siehe :func:`counting_sigma`.
     """
 
@@ -169,6 +191,9 @@ class DecayResult:
     model: np.ndarray
     residuals: np.ndarray
     checks: list[Check] = field(default_factory=list)
+    #: Faktor, um den die statistischen Unsicherheiten wegen korrelierter Abweichungen vergrößert
+    #: sind (siehe :func:`autocorrelation_factor`).
+    sigma_factor: float = 1.0
 
     @property
     def half_life_total_sigma(self) -> float:
@@ -202,25 +227,40 @@ def model_sigma(values, step_h: float, sensitivity: float) -> np.ndarray:
     return counting_sigma(np.maximum(values, 1.0), step_h, sensitivity)
 
 
-def _auto_start(series: Series, guard_h: float) -> float:
+def _auto_start(series: Series, guard_h: float) -> tuple[float, float]:
+    """Automatischer Fensterbeginn und spätestes Fensterende (siehe Modulbeschreibung)."""
     t = series.elapsed_h
-    saturated = np.flatnonzero((series.flags & Flag.SATURATED) != 0)
-    if saturated.size:
-        return float(t[saturated[-1]] + guard_h)
     valid = series.valid_mask()
+    saturated = np.flatnonzero((series.flags & Flag.SATURATED) != 0)
+    stop, end = t.size, float(t[-1])
+    if saturated.size:
+        bounds = np.concatenate(([-1], saturated, [t.size]))
+        k = int(np.argmax(np.diff(bounds)))  # längster ungesättigter Abschnitt
+        before, after = int(bounds[k]), int(bounds[k + 1])
+        if after < t.size:
+            end = float(t[after] - guard_h)
+        if before >= 0:
+            return float(t[before] + guard_h), end
+        stop = after
     smoothed = np.convolve(np.where(valid, series.values, 0), np.ones(6) / 6, mode="same")
-    return float(t[int(np.argmax(np.where(valid, smoothed, -np.inf)))])
+    inside = valid & (np.arange(t.size) < stop)
+    return float(t[int(np.argmax(np.where(inside, smoothed, -np.inf)))]), end
 
 
 class _Model:
     """Fitfunktion je nach Offset- und Thoron-Einstellung."""
 
-    def __init__(self, options: DecayOptions, first_value: float) -> None:
+    def __init__(self, options: DecayOptions, first_value: float,
+                 thoron_amplitude: float | None = None) -> None:
         self.options = options
         self.fixed_offset = 0.0 if options.offset == "zero" else (
             None if options.offset == "free" else float(options.offset))
-        self.fixed_thoron = (options.thoron_fraction * first_value
-                             if options.thoron == "known" else 0.0)
+        if options.thoron != "known":
+            self.fixed_thoron = 0.0
+        elif thoron_amplitude is not None:
+            self.fixed_thoron = float(thoron_amplitude)
+        else:
+            self.fixed_thoron = options.thoron_fraction * first_value
         self.free_thoron = options.thoron == "unknown"
 
     def names(self) -> list[str]:
@@ -243,9 +283,13 @@ class _Model:
         return amplitude * np.exp(-rate * dt) + offset + thoron_part
 
 
-def _fit_window(t, y, step_h, options: DecayOptions):
-    """Gewichteter Fit in einem Fenster; liefert Parameter, Kovarianz und Modell."""
-    model = _Model(options, float(y[0]))
+def _fit_window(t, y, step_h, options: DecayOptions, thoron_amplitude: float | None = None):
+    """Gewichteter Fit in einem Fenster; liefert Parameter, Kovarianz und Modell.
+
+    ``thoron_amplitude`` legt beim bekannten Thoron-Anteil die Pb-212-Amplitude zu Fensterbeginn
+    fest (für spätere Fenster); sonst gilt der Anteil am ersten Wert.
+    """
+    model = _Model(options, float(y[0]), thoron_amplitude)
     dt = t - t[0]
     tail = float(np.median(y[-max(3, y.size // 10):]))
     guess = {"A": max(float(y[0]) - tail, 1.0), "lambda": constants.RN222_LAMBDA,
@@ -263,6 +307,63 @@ def _fit_window(t, y, step_h, options: DecayOptions):
             bounds=bounds, max_nfev=20000,
         )
     return params, covariance, model
+
+
+def autocorrelation_factor(residuals: np.ndarray) -> float:
+    r"""Vergrößerungsfaktor der statistischen Unsicherheit bei korrelierten Abweichungen.
+
+    :math:`f = \sqrt{\tau}` mit :math:`\tau = -1 + 2\sum_{m \ge 0} \Gamma_m`,
+    :math:`\Gamma_m = \rho_{2m} + \rho_{2m+1}` (:math:`\rho_0 = 1`), summiert, solange
+    :math:`\Gamma_m > 0` (Geyers „initial positive sequence“), höchstens bis zum Abstand
+    :math:`n/4`. Für unabhängige Abweichungen ist :math:`\tau = 1`. Lücken im Fenster werden
+    übergangen, die Abstände zählen in Werten. Nie kleiner als 1.
+    """
+    values = np.asarray(residuals, dtype=float)
+    values = values[np.isfinite(values)]
+    n = values.size
+    if n < 10:
+        return 1.0
+    values = values - values.mean()
+    norm = float((values * values).sum())
+    if norm <= 0:
+        return 1.0
+
+    def rho(k: int) -> float:
+        return 1.0 if k == 0 else float((values[:-k] * values[k:]).sum() / norm)
+
+    tau, m = -1.0, 0
+    while 2 * m + 1 <= n // 4:
+        gamma = rho(2 * m) + rho(2 * m + 1)
+        if gamma <= 0:
+            break
+        tau += 2 * gamma
+        m += 1
+    return float(math.sqrt(max(tau, 1.0)))
+
+
+def window_excess(value: float, sigma: float, shifted: list[tuple[float, float]]) -> float:
+    r"""Fensterunsicherheit: Überschuss der Abweichungen über das Rauschen späterer Fenster.
+
+    Je späterem Fenster ist :math:`d_i^2 - v_i` mit :math:`v_i = \sigma_i^2 - \sigma^2` ein
+    erwartungstreuer Schätzwert für das Quadrat einer echten Fensterabhängigkeit; ohne sie
+    streut er mit der Varianz :math:`2 v_i^2`. Die Werte werden darum mit :math:`1/v_i^2`
+    gewichtet gemittelt, und die Wurzel des (nicht negativen) Mittels ist die Fensterunsicherheit.
+    :math:`v_i` ist mindestens :math:`(0{,}1\,\sigma)^2`.
+
+    Args:
+        value, sigma: Ergebnis und statistische Unsicherheit im ganzen Fenster.
+        shifted: Ergebnis und statistische Unsicherheit je späterem Fenster.
+    """
+    if not shifted:
+        return 0.0
+    floor = max((0.1 * sigma) ** 2, 1e-300)
+    weighted = total = 0.0
+    for other, other_sigma in shifted:
+        expected = max(other_sigma ** 2 - sigma ** 2, floor)
+        weight = 1 / expected ** 2
+        weighted += weight * ((other - value) ** 2 - expected)
+        total += weight
+    return math.sqrt(max(weighted / total, 0.0))
 
 
 def runs_z(residuals: np.ndarray) -> float:
@@ -289,12 +390,20 @@ def fit_decay(series: Series, options: DecayOptions | None = None) -> DecayResul
         RadonlabError: Zu wenige Werte im Fenster oder der Fit konvergiert nicht.
     """
     options = options or DecayOptions()
+    if options.thoron == "known" and not 0 <= options.thoron_fraction < 1:
+        raise RadonlabError("Der Thoron-Anteil muss zwischen 0 und 1 liegen.")
+    if len(series) < MIN_POINTS:
+        raise RadonlabError(f"{series.name}: Zu wenige Werte im Fitfenster.")
     t = series.elapsed_h
     valid = series.valid_mask()
     auto_start = options.start_h is None
-    start = _auto_start(series, options.guard_h) if auto_start else float(options.start_h)
+    latest = float(t[-1])
+    if auto_start:
+        start, latest = _auto_start(series, options.guard_h)
+    else:
+        start = float(options.start_h)
     auto_end = options.end_h is None
-    end = float(t[-1]) if auto_end else float(options.end_h)
+    end = latest if auto_end else float(options.end_h)
 
     def select(low: float, high: float) -> np.ndarray:
         return valid & (t >= low) & (t <= high)
@@ -309,9 +418,9 @@ def fit_decay(series: Series, options: DecayOptions | None = None) -> DecayResul
             amplitude, rate, offset, thoron = model.unpack(params)
             if not auto_end or rate <= 0 or amplitude <= 0:
                 break
-            noise = float(model_sigma(max(offset, 0.0), series.step_h, options.sensitivity))
+            noise = float(model_sigma(max(offset, 0.0), series.averaging_h, options.sensitivity))
             new_end = start + math.log(amplitude / (options.snr_end * noise)) / rate
-            new_end = float(min(t[-1], max(new_end, start + MIN_POINTS * series.step_h)))
+            new_end = float(min(latest, max(new_end, start + MIN_POINTS * series.step_h)))
             if abs(new_end - end) < series.step_h:
                 break
             end = new_end
@@ -322,31 +431,41 @@ def fit_decay(series: Series, options: DecayOptions | None = None) -> DecayResul
     used = select(start, end)
     names = model.names()
     errors = np.sqrt(np.clip(np.diag(covariance), 0, None))
-    sigma = dict(zip(names, errors, strict=True))
     dt = t - t[used][0]
     fitted = model(dt[used], *params)
-    weights = model_sigma(fitted, series.step_h, options.sensitivity)
+    weights = model_sigma(fitted, series.averaging_h, options.sensitivity)
     residuals = (series.values[used] - fitted) / weights
     chi2_red = float((residuals ** 2).sum() / max(used.sum() - len(params), 1))
+    factor = autocorrelation_factor(residuals)
+    sigma = {name: float(value) * factor for name, value in zip(names, errors, strict=True)}
     if rate <= 0:
         raise RadonlabError(f"{series.name}: Im Fenster nimmt die Konzentration nicht ab.")
     half_life = math.log(2) / rate
     half_life_sigma = half_life * sigma["lambda"] / rate
 
-    # Fensterunsicherheit: später beginnen, gleiches Ende.
+    # Fensterunsicherheit: später beginnen, gleiches Ende. Es zählt nur der Überschuss über das
+    # Rauschen des kürzeren Fensters (siehe Modulbeschreibung).
     shifted = []
+    unstable = False
     for share in WINDOW_SHIFTS:
         later = select(start + share * (end - start), end)
         if later.sum() >= MIN_POINTS:
+            lead = float(t[later][0] - t[used][0])
+            thoron_later = (thoron * math.exp(-constants.PB212_LAMBDA * lead)
+                            if options.thoron == "known" else None)
             try:
-                other, _, other_model = _fit_window(t[later], series.values[later],
-                                                    series.step_h, options)
-                other_rate = other_model.unpack(other)[1]
-                if other_rate > 0:
-                    shifted.append(math.log(2) / other_rate)
+                other, other_covariance, other_model = _fit_window(
+                    t[later], series.values[later], series.step_h, options, thoron_later)
             except (RuntimeError, ValueError):
                 continue
-    window_sigma = max((abs(value - half_life) for value in shifted), default=0.0)
+            other_rate = other_model.unpack(other)[1]
+            other_sigma = math.sqrt(max(float(other_covariance[1, 1]), 0.0)) * factor
+            if not other_rate > 0 or not other_sigma < other_rate:
+                unstable = True  # im späteren Fenster fällt die Kurve nicht mehr deutlich ab
+                continue
+            other_half_life = math.log(2) / other_rate
+            shifted.append((other_half_life, other_half_life * other_sigma / other_rate))
+    window_sigma = math.inf if unstable else window_excess(half_life, half_life_sigma, shifted)
 
     result = DecayResult(
         name=series.name, start_h=float(t[used][0]), end_h=float(t[used][-1]),
@@ -359,6 +478,7 @@ def fit_decay(series: Series, options: DecayOptions | None = None) -> DecayResul
         thoron_amplitude=float(thoron), thoron_sigma=float(sigma.get("a", 0.0)),
         chi2_red=chi2_red, n_points=int(used.sum()), runs_z=runs_z(residuals),
         t=t, values=series.values, used=used, model=np.empty(0), residuals=residuals,
+        sigma_factor=factor,
     )
     result.model = result.curve(t)
     result.checks = _checks(series, result, options)
@@ -400,16 +520,33 @@ def _thoron_check(series: Series, result: DecayResult, options: DecayOptions) ->
     return Check("thoron", "ok", "Kein Hinweis auf einen Thoron-Anteil.")
 
 
-def residual_check(z: float) -> Check:
-    """Lauftest auf die Vorzeichen der Abweichungen (gemeinsam für alle Fits)."""
+#: Ab diesem Faktor nennt die Residuenprüfung die korrelierten Abweichungen.
+CORRELATION_NOTE_FACTOR = 1.1
+
+
+def residual_check(z: float, factor: float = 1.0) -> Check:
+    """Lauftest auf die Vorzeichen der Abweichungen (gemeinsam für alle Fits).
+
+    Args:
+        z: z-Wert des Lauftests, siehe :func:`runs_z`.
+        factor: Faktor aus :func:`autocorrelation_factor`; ab
+            :data:`CORRELATION_NOTE_FACTOR` wird er im Text genannt.
+    """
     p = 2 * stats.norm.sf(abs(z))
+    note = ""
+    if factor >= CORRELATION_NOTE_FACTOR:
+        note = (f" Aufeinanderfolgende Abweichungen sind korreliert; die statistischen "
+                f"Unsicherheiten sind darum um den Faktor {factor:.2f} vergrößert.")
     if p < 0.01:
         return Check(
             "residuals", "warning",
             f"Die Abweichungen vom Fit wechseln zu selten das Vorzeichen (Lauftest p = {p:.3f}). "
             "Das Modell beschreibt die Daten nicht vollständig, etwa wegen schwankender "
-            "Dichtigkeit, Temperatur oder eines nicht konstanten Untergrunds.",
+            "Dichtigkeit, Temperatur oder eines nicht konstanten Untergrunds." + note,
         )
+    if note:
+        return Check("residuals", "ok",
+                     f"Vorzeichenwechsel unauffällig (Lauftest p = {p:.2f})." + note)
     return Check("residuals", "ok", f"Abweichungen zufällig verteilt (p = {p:.2f}).")
 
 
@@ -456,7 +593,7 @@ def progeny_check(series: Series, used: np.ndarray, residuals: np.ndarray) -> Ch
 
 
 def _checks(series: Series, result: DecayResult, options: DecayOptions) -> list[Check]:
-    checks = [residual_check(result.runs_z)]
+    checks = [residual_check(result.runs_z, result.sigma_factor)]
     if result.window_unstable:
         checks.append(Check(
             "window", "warning",

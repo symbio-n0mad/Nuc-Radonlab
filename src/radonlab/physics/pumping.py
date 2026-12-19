@@ -31,6 +31,10 @@ Hinweise
   Höhendifferenz zur Station keine Rolle. Die Temperatur muss die *am Gefäß* sein, also ein
   Sensor im Raum, nicht die Außentemperatur.
 * Mit Stundenwerten fehlen schnellere Schwankungen; der Wert ist eine Untergrenze.
+* Lücken bis :data:`MAX_GAP_H` werden überbrückt: Die Änderung zwischen den Werten vor und nach
+  der Lücke zählt einmal, geteilt durch die echte Zeit dazwischen. So wird eine Lücke weder
+  gestaucht noch fällt die Änderung darin weg. Längere Lücken zählen weder als Änderung noch als
+  Zeit.
 * Verglichen wird über das Fitfenster des Abklingversuchs, wenn es angegeben ist.
 """
 
@@ -46,6 +50,8 @@ from radonlab.core.errors import RadonlabError
 from radonlab.core.series import Series
 
 KELVIN = 273.15
+#: Längere Lücken werden nicht überbrückt, Stunden.
+MAX_GAP_H = 24.0
 
 
 @dataclass
@@ -63,9 +69,23 @@ class PumpingResult:
         return self.rate / lambda_leak if lambda_leak > 0 else None
 
 
-def _loss(log_values: np.ndarray, step_h: float) -> np.ndarray:
-    change = np.diff(log_values) / step_h
-    return np.where(np.isfinite(change), np.maximum(-change, 0.0), np.nan)
+def _loss(log_values: np.ndarray, hours: np.ndarray) -> tuple[float, float]:
+    """Mittlere Verlustrate in 1/h und die überdeckte Zeit in Stunden.
+
+    Verglichen werden aufeinanderfolgende gültige Werte mit ihrem echten Zeitabstand; Lücken bis
+    :data:`MAX_GAP_H` zählen mit ihrer Dauer, längere gar nicht (siehe Modulbeschreibung).
+    """
+    finite = np.isfinite(log_values) & np.isfinite(hours)
+    values, times = log_values[finite], hours[finite]
+    if values.size < 2:
+        return float("nan"), 0.0
+    gaps = np.diff(times)
+    loss = np.maximum(-np.diff(values), 0.0)
+    keep = (gaps > 0) & (gaps <= MAX_GAP_H + 1e-9)
+    covered = float(gaps[keep].sum())
+    if covered <= 0:
+        return float("nan"), 0.0
+    return float(loss[keep].sum() / covered), covered
 
 
 def pumping_rate(pressure: Series, temperature: Series | None = None,
@@ -89,24 +109,23 @@ def pumping_rate(pressure: Series, temperature: Series | None = None,
     frame = aligned.values.to_numpy(dtype=float)[keep]
     if np.isfinite(frame[:, 0]).sum() < 3:
         raise RadonlabError("Im Zeitraum liegen zu wenige Druckwerte.")
-    step_h = aligned.step_s / 3600
+    hours = np.asarray((times[keep] - times[0]) / pd.Timedelta(hours=1), dtype=float)
     log_p = np.log(frame[:, 0])
-    rate_p = _loss(log_p, step_h)
+    rate_p, covered = _loss(log_p, hours)
     rate_t = None
-    combined = rate_p
+    rate = rate_p
     if temperature is not None:
         offset = 0.0 if temperature.unit.strip() == "K" else KELVIN
         log_t = np.log(frame[:, 1] + offset)
-        rate_t = float(np.nanmean(_loss(-log_t, step_h)))
-        combined = _loss(log_p - log_t, step_h)
-    finite = np.isfinite(combined)
-    if finite.sum() < 2:
+        rate_t = _loss(-log_t, hours)[0]
+        rate, covered = _loss(log_p - log_t, hours)
+    if covered <= 0:
         raise RadonlabError("Druck und Temperatur überschneiden sich im Zeitraum nicht.")
     return PumpingResult(
-        rate=float(np.nanmean(combined)),
-        rate_pressure=float(np.nanmean(rate_p)),
+        rate=rate,
+        rate_pressure=rate_p,
         rate_temperature=rate_t,
-        hours=float(finite.sum() * step_h),
+        hours=covered,
         pressure_range=float(np.nanmax(frame[:, 0]) - np.nanmin(frame[:, 0])),
     )
 

@@ -37,10 +37,14 @@ Anzahl der Werte und ein 95-%-Vertrauensbereich. Für Letzteren wird zuerst je Z
 
 .. math::
 
-   \bar C_b \pm t_{0{,}975;\,k-1}\,\frac{s_m}{\sqrt{k}}
+   \bar C_b \pm t_{0{,}975;\,k_\text{eff}-1}\,\frac{s_m}{\sqrt{k_\text{eff}}}, \qquad
+   k_\text{eff} = k\,\frac{1 - \rho}{1 + \rho}
 
-Auch Zyklen hängen etwas zusammen (Korrelationszeit im Büro: rund 3 Tage). Der Bereich ist darum
-eher zu schmal; für die Frage „Ist das Muster echt?“ dient der :func:`Rotationstest
+Auch aufeinanderfolgende Zyklen hängen zusammen (Korrelationszeit im Büro: rund 3 Tage). Darum
+geht die Autokorrelation :math:`\rho` der Zyklus-Mittel beim Abstand eines Zyklus ein, gemeinsam
+geschätzt über alle Bins einer Kurve und auf 0 bis 0,9 begrenzt. Im Büro ist sie 0,66 von Tag zu
+Tag und 0,52 von Woche zu Woche; der Bereich wird dadurch etwa 2,2- bzw. 1,8-mal so breit wie
+ohne Korrektur. Für die Frage „Ist das Muster echt?“ dient der :func:`Rotationstest
 <rotation_test>`.
 """
 
@@ -84,6 +88,8 @@ _HOUR_BASED = ("hour_of_day", "hour_of_week", "custom")
 _NEEDS_PERIOD = ("custom",)
 _GROUPS_NEEDING_PERIOD = ("cycle", "cycle_day")
 DEFAULT_PERMUTATIONS = 999
+#: Obergrenze für die Autokorrelation der Zyklus-Mittel im Vertrauensbereich.
+MAX_CYCLE_CORRELATION = 0.9
 #: Ab dieser Datenmenge wird der Rotationstest auf 199 Durchläufe begrenzt.
 LARGE_DATA = 200_000
 
@@ -154,7 +160,7 @@ class FoldAxis:
 
 @dataclass
 class FoldCurve:
-    """Ergebnis für eine Gruppe. Alle Arrays haben einen Eintrag je Bin, leere Bins sind NaN.
+    r"""Ergebnis für eine Gruppe. Alle Arrays haben einen Eintrag je Bin, leere Bins sind NaN.
 
     Attributes:
         strength: Standardabweichung der Bin-Mittel nach Abzug der Zyklus-Mittel.
@@ -162,6 +168,8 @@ class FoldCurve:
         p_value: Ergebnis von :func:`rotation_test`, ``None`` wenn nicht prüfbar.
         n: Anzahl der Werte je Bin.
         n_cycles: Anzahl der Zyklen je Bin.
+        cycle_correlation: Autokorrelation :math:`\rho` der Zyklus-Mittel, mit der der
+            Vertrauensbereich verbreitert wurde.
     """
 
     label: str
@@ -177,6 +185,7 @@ class FoldCurve:
     strength: float
     span: float
     p_value: float | None
+    cycle_correlation: float = 0.0
 
     def peak_bin(self) -> int:
         """Index des Bins mit dem höchsten Mittelwert."""
@@ -496,6 +505,27 @@ def rotation_test(
     return observed, np.where(testable, p_values, np.nan)
 
 
+def _cycle_correlation(table: pd.Series) -> dict[int, float]:
+    """Autokorrelation der Zyklus-Mittel beim Abstand eines Zyklus, je Gruppe über alle Bins.
+
+    Verglichen wird jedes Zyklus-Mittel eines Bins mit dem des nächsten vorhandenen Zyklus
+    desselben Bins, beide als Abweichung vom Bin-Mittel. Unter drei Paaren gilt 0.
+    """
+    deviation = table - table.groupby(level=[0, 1]).transform("mean")
+    following = deviation.groupby(level=[0, 1]).shift(-1)
+    numerator = (deviation * following).groupby(level=0).sum()
+    denominator = (deviation**2).groupby(level=0).sum()
+    pairs = following.notna().groupby(level=0).sum()
+    result = {}
+    for group in denominator.index:
+        if pairs[group] < 3 or denominator[group] <= 0:
+            result[int(group)] = 0.0
+            continue
+        value = numerator[group] / denominator[group]
+        result[int(group)] = float(np.clip(value, 0.0, MAX_CYCLE_CORRELATION))
+    return result
+
+
 def fold(
     series: Series,
     spec: FoldSpec,
@@ -543,9 +573,9 @@ def fold(
     per_bin = frame.groupby(["g", "b"]).v
     summary = per_bin.agg(["mean", "median", "std", "count"])
     quartiles = per_bin.quantile([0.25, 0.75]).unstack()
-    cycle_means = (
-        frame.groupby(["g", "b", "c"]).v.mean().groupby(level=[0, 1]).agg(["std", "count"])
-    )
+    cycle_table = frame.groupby(["g", "b", "c"]).v.mean()
+    cycle_means = cycle_table.groupby(level=[0, 1]).agg(["std", "count"])
+    correlation = _cycle_correlation(cycle_table)
 
     def spread(index: int, column, table: pd.DataFrame) -> np.ndarray:
         result = np.full(n_bins, np.nan)
@@ -558,8 +588,12 @@ def fold(
     for index, key in enumerate(present):
         mean = spread(index, "mean", summary)
         k = spread(index, "count", cycle_means)
-        t_value = stats.t.ppf(0.975, np.maximum(k - 1, 1))
-        half = np.where(k >= 2, t_value * spread(index, "std", cycle_means) / np.sqrt(k), np.nan)
+        rho = correlation.get(index, 0.0)
+        k_eff = k * (1 - rho) / (1 + rho)
+        t_value = stats.t.ppf(0.975, np.maximum(k_eff - 1, 1))
+        half = np.where(
+            k >= 2, t_value * spread(index, "std", cycle_means) / np.sqrt(k_eff), np.nan
+        )
         span = float(np.nanmax(mean) - np.nanmin(mean)) if np.isfinite(mean).any() else np.nan
         p_value = None if np.isnan(p_values[index]) else float(p_values[index])
         curves.append(
@@ -577,6 +611,7 @@ def fold(
                 strength=float(strengths[index]),
                 span=span,
                 p_value=p_value,
+                cycle_correlation=rho,
             )
         )
     return FoldResult(series.name, spec, axis, curves, permutations, series.quantity)

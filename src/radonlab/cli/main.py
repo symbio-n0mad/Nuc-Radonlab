@@ -37,7 +37,7 @@ from radonlab.cli.room import STANDALONE, add_commands, run_standalone
 from radonlab.core.durations import parse_duration_h
 from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import tr
-from radonlab.core.series import DEFAULT_TZ, Series, TimeAnchor, localize
+from radonlab.core.series import DEFAULT_TZ, Series, TimeAnchor, localize, range_bound
 from radonlab.core.units import BQ_M3, PCI_L, normalize_unit
 from radonlab.io.dwd import Client as DwdClient
 from radonlab.io.dwd import find_stations
@@ -45,7 +45,12 @@ from radonlab.io.loader import load_many, looks_like_table, read_text
 from radonlab.io.session import SUFFIX, Session, event_tuples, load_session, read_events_csv
 from radonlab.io.table import detect_profile, load_profile
 from radonlab.physics import nuclides
-from radonlab.plotting.spec import correlation_spec, matrix_spec, stacked_timeseries_spec
+from radonlab.plotting.spec import (
+    correlation_in_units,
+    correlation_spec,
+    matrix_spec,
+    stacked_timeseries_spec,
+)
 from radonlab.report import ReportInput, write_report
 
 
@@ -317,8 +322,9 @@ def _prepare(path: Path, anchor: TimeAnchor | None, args: argparse.Namespace) ->
 
 def _crop(series: Series, args: argparse.Namespace) -> Series:
     if args.date_from or args.date_to:
-        start = localize(args.date_from, args.tz) if args.date_from else None
-        end = localize(args.date_to, args.tz) if args.date_to else None
+        # Ein Ende ohne Uhrzeit meint das Ende dieses Tages (--to 2025-06-30 schließt ihn ein).
+        start = range_bound(args.date_from, args.tz) if args.date_from else None
+        end = range_bound(args.date_to, args.tz, end=True) if args.date_to else None
         series = series.crop(start, end)
     return series
 
@@ -389,9 +395,12 @@ def _run_correlate(args: argparse.Namespace, series_list: list[Series]) -> None:
             except RadonlabError as error:
                 print(f"{first.name} ↔ {other.name} ({tr('level_' + level, args.lang)}): {error}")
                 continue
+            result = correlation_in_units(result, first, other, args.unit)
             print("\n".join(describe_correlation(result, args.lang)))
     if len(series_list) == 2:
-        result = correlate(first, series_list[1], args.level, args.max_lag, args.tz, grid)
+        result = correlation_in_units(
+            correlate(first, series_list[1], args.level, args.max_lag, args.tz, grid), first,
+            series_list[1], args.unit)
         spec = correlation_spec(result, first.display_unit(args.unit),
                                 series_list[1].display_unit(args.unit), first.quantity,
                                 series_list[1].quantity, args.lang)

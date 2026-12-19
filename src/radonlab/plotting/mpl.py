@@ -11,6 +11,7 @@ from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
 from matplotlib.ticker import FuncFormatter, Locator, NullLocator
 
+from radonlab.core.i18n import month_names
 from radonlab.plotting.gaps import AxisGaps
 from radonlab.plotting.spec import (
     SERIES_COLORS,
@@ -145,6 +146,30 @@ def _draw_references(spec: PlotSpec, axes, theme: Theme) -> None:
 
 
 _SECONDS_PER_DAY = 86400.0
+_EN_MONTHS = month_names("en")
+
+
+class _LocalDateFormatter(mdates.ConciseDateFormatter):
+    """Knappe Datumsbeschriftung mit Monatsnamen in der gewählten Sprache.
+
+    matplotlib schreibt Monatsnamen mit ``strftime`` und damit englisch; hier werden sie ersetzt.
+    """
+
+    def __init__(self, locator, tz: str, lang: str) -> None:
+        super().__init__(locator, tz=tz)
+        self._names = dict(zip(_EN_MONTHS, month_names(lang), strict=True))
+
+    def _local(self, text: str) -> str:
+        for english, local in self._names.items():
+            text = text.replace(english, local)
+        return text
+
+    def format_ticks(self, values):  # noqa: D102 - wie in matplotlib
+        return [self._local(text) for text in super().format_ticks(values)]
+
+    def get_offset(self) -> str:  # noqa: D102 - wie in matplotlib
+        return self._local(super().get_offset())
+
 
 
 def _seconds(x) -> np.ndarray:
@@ -302,7 +327,7 @@ def _draw_axes(spec: PlotSpec, axes, theme: Theme) -> None:
         axes.xaxis_date(tz=spec.tz)
         locator = mdates.AutoDateLocator(tz=spec.tz)
         axes.xaxis.set_major_locator(locator)
-        axes.xaxis.set_major_formatter(mdates.ConciseDateFormatter(locator, tz=spec.tz))
+        axes.xaxis.set_major_formatter(_LocalDateFormatter(locator, spec.tz, spec.lang))
     elif time_with_gaps:
         axes.xaxis.set_major_locator(_GapDateLocator(gaps, spec.tz))
         axes.xaxis.set_major_formatter(_gap_formatter(axes, gaps, spec.tz))
@@ -376,7 +401,7 @@ def _draw_heatmap(spec: HeatmapSpec, figure: Figure, theme: Theme) -> None:
     )
     locator = mdates.AutoDateLocator(tz=spec.tz)
     axes.yaxis.set_major_locator(locator)
-    axes.yaxis.set_major_formatter(mdates.ConciseDateFormatter(locator, tz=spec.tz))
+    axes.yaxis.set_major_formatter(_LocalDateFormatter(locator, spec.tz, spec.lang))
     axes.set_ylim(days[-1], days[0])
     axes.set_xticks(range(0, 25, 3))
     axes.set_xlim(0, 24)

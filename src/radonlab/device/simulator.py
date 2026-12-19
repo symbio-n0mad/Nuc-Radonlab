@@ -97,6 +97,8 @@ class SimulatedDevice:
                                                  "interval": 60})
     beeps: int = 0
     available: bool = True
+    #: Schon berechnete Stundenwerte; gilt nur, solange sich die Parameter nicht ändern
+    _hours: dict = field(default_factory=dict, init=False, repr=False, compare=False)
 
     @property
     def info(self) -> DeviceInfo:
@@ -154,13 +156,18 @@ class SimulatedDevice:
         }
 
     def history_values(self, now: pd.Timestamp) -> list[float]:
+        """Stundenwerte bis ``now``; einmal berechnete werden wiederverwendet."""
         hours = self.uptime(now) // 60
-        values = []
-        for hour in range(hours):
+        key = (self.started, self.level, self.amplitude, self.airing_hours, self.seed)
+        if self._hours.get("key") != key:
+            self._hours.clear()
+            self._hours.update(key=key, values=[])
+        values = self._hours["values"]
+        for hour in range(len(values), hours):
             slots = range(hour * 6, hour * 6 + 6)
             values.append(min(round(float(np.mean([self.slot_value(s) for s in slots]))),
                               RD200_LIMIT_BQ_M3))
-        return values
+        return values[:hours]
 
     def history(self, now: pd.Timestamp) -> dict:
         values = self.history_values(now)
@@ -184,6 +191,9 @@ class _SimClient:
         return None
 
     async def status(self) -> dict:
+        # Erst die Stundenwerte berechnen: Im Zeitraffer verginge sonst während der Rechnung
+        # simulierte Zeit, und der Logger, der die Uhrzeit nach dem Lesen nimmt, läge daneben.
+        self.device.history_values(self.backend.now())
         return self.device.status(self.backend.now())
 
     async def history(self) -> dict:

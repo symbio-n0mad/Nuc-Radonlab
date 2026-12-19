@@ -57,6 +57,8 @@ Radon aus Wänden oder Dichtung, ein deutlich negativer für einen zu hoch anges
 
 Die Unsicherheit der Leckrate ist die gesamte Unsicherheit von :math:`\lambda_\text{eff}`, also
 statistische und Fensterunsicherheit zusammen: :math:`\sigma_\lambda = \lambda\,\sigma_T / T`.
+Ist das Fenster instabil (:attr:`~radonlab.physics.decay.DecayResult.window_unstable`), ist sie
+unendlich; ein Leck gilt dann nicht als nachgewiesen.
 """
 
 from __future__ import annotations
@@ -76,7 +78,8 @@ class LeakResult:
     Attributes:
         detected: Leckrate liegt mehr als zwei Standardabweichungen über null.
         lambda_leak, lambda_leak_sigma: Leckrate in 1/h.
-        upper_limit: Obergrenze der Leckrate (95 %), falls kein Leck nachweisbar ist.
+        upper_limit: Obergrenze der Leckrate, falls kein Leck nachweisbar ist:
+            :math:`\\max(\\lambda_L, 0) + 2\\sigma` (einseitig rund 98 %).
         leak_half_life_h: :math:`\\ln 2 / \\lambda_L` in Stunden.
         leak_share: Anteil des Lecks am gesamten Verlust.
         flow_l_per_h: Leckfluss in Liter je Stunde.

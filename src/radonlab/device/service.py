@@ -11,8 +11,13 @@ entsteht jeweils nach einer vollen Stunde Laufzeit; der letzte endet also bei
 
    t_\text{Ende} = t_\text{lesen} - (u \bmod 60)\ \text{min}
 
-Das ist der Zeitanker (Art „Ende“), auf die Minute genau. Bei einer Urlaubsmessung kam der erste
-Wert etwa 1,5 h nach dem Start; darum ist das Ende verlässlicher als der Start.
+Das ist der Zeitanker (Art „Ende“), auf die Minute genau. Der erste Wert endet eine Stunde nach dem
+Einschalten (am RD200 geprüft). Ein von Hand notiertes Ende ist dagegen nur der Zeitpunkt des
+Exports, bis zu 60 min nach dem letzten Wert (siehe :mod:`radonlab.io.ftlab`).
+
+Nach dem Laden liest radonlab den Status ein zweites Mal. Hat in der Zwischenzeit eine neue Stunde
+Laufzeit begonnen, kann das Gerät während des Ladens einen Wert angehängt haben; die Reihe bekommt
+dann einen Hinweis, die Historie besser noch einmal zu laden.
 
 Ein Neustart setzt nur die Laufzeit zurück, nicht die Historie: Das Gerät hängt neue Werte an die
 alten an (am RD200 geprüft, Firmware V1.2.4). Hat die Historie deutlich mehr als
@@ -61,6 +66,16 @@ def history_anchor(count: int, status: DeviceStatus) -> tuple[TimeAnchor, str | 
     return TimeAnchor("end", end), note
 
 
+def hour_change_note(before: DeviceStatus, after: DeviceStatus) -> str | None:
+    """Hinweis, wenn zwischen zwei Statusabfragen eine neue Stunde Laufzeit begann."""
+    if before.uptime_minutes // 60 == after.uptime_minutes // 60:
+        return None
+    return (f"Während des Ladens wechselte die Laufzeit von {before.uptime_minutes} auf "
+            f"{after.uptime_minutes} min, über eine volle Stunde hinweg. Das Gerät kann dabei "
+            "einen Stundenwert angehängt haben; dann stimmen Anzahl oder Zeitanker nicht. "
+            "Historie am besten erneut laden.")
+
+
 def history_series(history: dict, status: DeviceStatus, address: str = "",
                    name: str | None = None) -> Series:
     """Messreihe aus Historie und Status, mit Zeitanker und Geräteangaben.
@@ -94,12 +109,19 @@ async def read_status(backend: Backend, address: str) -> DeviceStatus:
 
 
 async def read_history(backend: Backend, address: str) -> tuple[Series, DeviceStatus]:
-    """Liest Status und Historie in einer Verbindung und baut daraus die Messreihe."""
+    """Liest Status und Historie in einer Verbindung und baut daraus die Messreihe.
+
+    Danach liest es den Status noch einmal (siehe :func:`hour_change_note`).
+    """
     async with backend.client(address) as client:
         raw = await client.status()
         status = DeviceStatus(backend.now(), raw)
         history = await client.history()
-    return history_series(history, status, address), status
+        after = DeviceStatus(backend.now(), await client.status())
+    series = history_series(history, status, address)
+    if note := hour_change_note(status, after):
+        series.notes.append(note)
+    return series, status
 
 
 async def beep(backend: Backend, address: str) -> None:
@@ -141,6 +163,9 @@ def write_ftlab(series: Series, path: str | Path, tz: str = DEFAULT_TZ) -> Path:
         "Time step:\t1hour" + (f"; Meas-End: {end:%d.%m.%Y, %H:%M}" if end is not None else ""),
         f"Data No :\t{len(series)}",
     ]
+    if end is not None:
+        # Meas-End steht in Ortszeit ohne Versatz; in der doppelten Herbststunde wäre es mehrdeutig.
+        lines.insert(-1, f"# meas_end_utc: {series.end_time.tz_convert('UTC').isoformat()}")
     for key in ("address", "read_at", "uptime_minutes"):
         if key in series.metadata:
             lines.insert(-1, f"# {key}: {series.metadata[key]}")
@@ -154,11 +179,19 @@ def format_status(status: DeviceStatus, tz: str = DEFAULT_TZ) -> list[str]:
     raw = status.raw
     alarm = (f"{raw.get('alarm_level_bq_m3', 0):.0f} Bq/m³ alle "
              f"{raw.get('alarm_interval_minutes', 0)} min") if raw.get("alarm_enabled") else "aus"
+
+    def mean(key: str, minutes: int) -> str:
+        # Vor 24 h bzw. 30 Tagen Laufzeit meldet das Gerät 0: noch kein Mittel
+        value = raw.get(key, 0)
+        if not value and raw.get("uptime_minutes", 0) < minutes:
+            return "–"
+        return f"{value:.0f} Bq/m³"
+
     return [
         f"Gerät: {status.model} {status.serial}, Firmware {raw.get('firmware_version', '?')}",
         f"Aktuell: {status.latest:.0f} Bq/m³ (Impulse {raw.get('counts_str', '?')})",
-        f"Mittel 24 h: {raw.get('day_avg_bq_m3', 0):.0f} Bq/m³, 30 Tage: "
-        f"{raw.get('month_avg_bq_m3', 0):.0f} Bq/m³, Spitze: {raw.get('peak_bq_m3', 0):.0f} Bq/m³",
+        f"Mittel 24 h: {mean('day_avg_bq_m3', 24 * 60)}, 30 Tage: "
+        f"{mean('month_avg_bq_m3', 30 * 24 * 60)}, Spitze: {raw.get('peak_bq_m3', 0):.0f} Bq/m³",
         f"Laufzeit: {raw.get('uptime_str', '?')} (Start etwa "
         f"{status.started_at.tz_convert(tz):%d.%m.%Y %H:%M})",
         f"Anzeige: {raw.get('display_unit', '?')}, Alarm: {alarm}",

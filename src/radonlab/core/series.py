@@ -18,7 +18,10 @@ Zeitstempel-Konvention: Ein Wert ist der Mittelwert eines Messintervalls. Bei
 
    t_i = t_\\mathrm{Start} + (i + 1)\\,\\Delta t, \\quad i = 0, 1, \\dots, n - 1
 
-Der letzte Wert liegt dann genau am Messende.
+Der letzte Wert liegt dann genau am Messende. Bei ``"interval_start"`` trägt er die Zeit vom
+Anfang des Intervalls. ``"point"`` steht für Momentaufnahmen (Sensorwert, Temperatur des DWD
+zur vollen Stunde): Der Stempel liegt wie bei ``"interval_start"``, gilt aber für genau diesen
+Zeitpunkt; :attr:`Series.mid_times` ist dann der Stempel selbst.
 """
 
 from __future__ import annotations
@@ -35,6 +38,7 @@ from radonlab.core.errors import RadonlabError
 from radonlab.core.units import BQ_M3, convert
 
 DEFAULT_TZ = "Europe/Berlin"
+StampAt = Literal["interval_end", "interval_start", "point"]
 
 
 class Flag(enum.IntFlag):
@@ -65,6 +69,18 @@ def localize(value: str | pd.Timestamp, tz: str = DEFAULT_TZ) -> pd.Timestamp:
     if stamp.tzinfo is not None:
         return stamp
     return stamp.tz_localize(tz, ambiguous=True, nonexistent="shift_forward")
+
+
+def range_bound(value: str, tz: str = DEFAULT_TZ, end: bool = False) -> pd.Timestamp:
+    """Grenze eines Zeitraums wie ``--from``/``--to``, als Ortszeit (siehe :func:`localize`).
+
+    Ein reines Datum als Ende (``end=True``, etwa ``2025-06-30``) meint den ganzen Tag: Die Grenze
+    ist dann das Ende dieses Tages, nicht seine Mitternacht am Anfang.
+    """
+    stamp = localize(value, tz)
+    if end and ":" not in str(value) and stamp == stamp.normalize():
+        stamp = localize(stamp.tz_localize(None) + pd.Timedelta(days=1), tz) - pd.Timedelta(1, "ns")
+    return stamp
 
 
 @dataclass(frozen=True)
@@ -110,7 +126,7 @@ class Series:
     quantity: str = "radon"
     unit: str = BQ_M3
     anchor: TimeAnchor | None = None
-    stamp_at: Literal["interval_end", "interval_start"] = "interval_end"
+    stamp_at: StampAt = "interval_end"
     flags: np.ndarray | None = None
     source: Path | None = None
     metadata: dict = field(default_factory=dict)
@@ -130,6 +146,20 @@ class Series:
     def step_h(self) -> float:
         """Abstand der Werte in Stunden."""
         return self.step_s / 3600.0
+
+    @property
+    def averaging_s(self) -> float:
+        """Über wie viele Sekunden ein Wert mittelt; meist der Messabstand.
+
+        Der Live-Wert des RD200 ist ein gleitendes Stundenmittel, alle 10 min neu
+        (``metadata["averaging_s"] = 3600``). Für Zählrauschen und Intervallmitte zählt diese Dauer.
+        """
+        return float(self.metadata.get("averaging_s", self.step_s))
+
+    @property
+    def averaging_h(self) -> float:
+        """:attr:`averaging_s` in Stunden."""
+        return self.averaging_s / 3600.0
 
     @property
     def duration_h(self) -> float:
@@ -179,13 +209,16 @@ class Series:
 
         Für die Zuordnung zu Uhrzeit oder Wochentag zählt die Intervallmitte: Ein Stundenwert
         mit Stempel 01:03 beschreibt die Zeit von 00:03 bis 01:03 und gehört damit zur
-        Stunde 0 Uhr, nicht zu 1 Uhr.
+        Stunde 0 Uhr, nicht zu 1 Uhr. Eine Momentaufnahme (``stamp_at="point"``) gilt für ihren
+        Stempel. Mittelt ein Wert über mehr als einen Messabstand (:attr:`averaging_s`), liegt die
+        Mitte eine halbe Mittelungsdauer vor dem Intervallende.
         """
         times = self.times
-        if times is None:
-            return None
-        half = pd.Timedelta(seconds=self.step_s / 2)
-        return times - half if self.stamp_at == "interval_end" else times + half
+        if times is None or self.stamp_at == "point":
+            return times
+        step = pd.Timedelta(seconds=self.step_s)
+        ends = times if self.stamp_at == "interval_end" else times + step
+        return ends - pd.Timedelta(seconds=self.averaging_s / 2)
 
     def local_mid_times(self, tz: str = DEFAULT_TZ) -> pd.DatetimeIndex | None:
         """Wie :attr:`mid_times`, aber in der Zeitzone ``tz``."""
@@ -209,12 +242,15 @@ class Series:
         return replace(self, anchor=anchor, stamp_at=stamp_at or self.stamp_at)
 
     def crop(self, start: pd.Timestamp | None = None, end: pd.Timestamp | None = None) -> Series:
-        """Schneidet auf die Werte mit ``start <= t <= end`` zu.
+        """Schneidet auf die Werte zu, deren Intervallmitte im Bereich ``start <= t <= end`` liegt.
+
+        Es zählt die Mitte wie bei :attr:`mid_times`, nicht der Stempel: Sonst käme bei Stempeln
+        am Intervallende vorn ein Wert hinzu, der vor ``start`` gemessen wurde.
 
         Raises:
             RadonlabError: Ohne Zeitanker oder wenn kein Wert im Bereich liegt.
         """
-        times = self.times
+        times = self.mid_times
         if times is None:
             raise RadonlabError(f"{self.name}: Zuschneiden braucht einen Start oder ein Ende.")
         keep = np.ones(len(self), dtype=bool)

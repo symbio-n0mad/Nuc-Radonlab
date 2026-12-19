@@ -350,7 +350,8 @@ def test_status_v1_asks_static_parts_once():
     first = run(bluetooth.status_v1(fake, static))
     assert fake.writes == [0x10, 0xAF, 0xA6]
     assert first["serial"] == "RE22002040489" and first["firmware_version"] == "V1.2.4"
-    assert first["latest_bq_m3"] == 148 and first["uptime_minutes"] == 767
+    # 3,99 pCi/L: wie die Historie ⌊0,37 · 399⌋ = 147 (radoneye rundet 147,63 auf 148)
+    assert first["latest_bq_m3"] == 147 and first["uptime_minutes"] == 767
     assert first["display_unit"] == "bq/m3" and first["alarm_enabled"]
     assert first["alarm_interval_minutes"] == 60
     fake.writes.clear()

@@ -5,8 +5,10 @@ Gemeinsames Raster
 
 Radon kommt stündlich, ein Klimasensor vielleicht minütlich. :func:`align` mittelt beide auf ein
 gemeinsames Raster, standardmäßig das gröbere der beiden (meist die Stunde). Maßgeblich ist die
-Intervallmitte jedes Werts; die Rasterzellen beginnen zur vollen Stunde (UTC). Gesättigte und
-ausgeschlossene Werte fehlen auch hier.
+Intervallmitte jedes Werts; die Rasterzellen beginnen zur vollen Stunde (UTC). Das Raster ist
+lückenlos: Zellen ohne Wert in allen Reihen bleiben als leere Zeilen (NaN) stehen, damit eine
+Zeile immer genau einen Rasterschritt bedeutet. Gesättigte und ausgeschlossene Werte fehlen auch
+hier.
 
 Drei Ebenen
 -----------
@@ -30,12 +32,17 @@ Korrelation
 * Pearson-Korrelation :math:`r` (linearer Zusammenhang) und Spearman :math:`\rho`
   (monotoner Zusammenhang, unempfindlich gegen Ausreißer).
 * **Effektive Stichprobengröße:** Aufeinanderfolgende Stunden sind nicht unabhängig. Mit den
-  Autokorrelationen :math:`\rho_a, \rho_b` beim Abstand eins gilt näherungsweise (Bretherton et
+  Autokorrelationen :math:`\rho_a(k), \rho_b(k)` beim Abstand :math:`k` gilt (Bretherton et
   al. 1999)
 
   .. math::
 
-     n_\text{eff} = n\,\frac{1 - \rho_a \rho_b}{1 + \rho_a \rho_b}
+     n_\text{eff} = \frac{n}{1 + 2\sum_{k=1}^{K} (1 - k/N)\,\rho_a(k)\,\rho_b(k)}
+
+  mit :math:`N` Rasterzeilen. Summiert wird bis vor den Abstand :math:`K + 1`, an dem eine der
+  beiden Autokorrelationen erstmals null oder negativ wird. Die einfachere Form mit nur
+  :math:`\rho(1)` unterschätzt bei Radon das Gedächtnis: Das Zählrauschen drückt
+  :math:`\rho(1)` (Büro: 0,91, entspräche 11 h), die Werte hängen aber rund 78 h zusammen.
 
   Der p-Wert kommt aus :math:`t = r\sqrt{(n_\text{eff}-2)/(1-r^2)}`. Ohne diese Korrektur wäre
   bei Tausenden Stundenwerten fast jede Korrelation „signifikant“.
@@ -129,6 +136,8 @@ def align(series_list: list[Series], step_s: float | None = None) -> Aligned:
     frame = pd.DataFrame(columns).sort_index()
     if frame.dropna().shape[0] < 2:
         raise RadonlabError("Die Reihen überschneiden sich zeitlich nicht.")
+    # Lückenloses Raster: Eine Zeile ist immer genau ein Schritt, auch über gemeinsame Lücken.
+    frame = frame.reindex(np.arange(frame.index.min(), frame.index.max() + 1))
     times = pd.to_datetime((frame.index.to_numpy() + 0.5) * step, unit="s", utc=True)
     return Aligned(pd.DatetimeIndex(times), frame.reset_index(drop=True), step)
 
@@ -152,15 +161,35 @@ def at_level(aligned: Aligned, level: str, tz: str = DEFAULT_TZ) -> tuple[pd.Dat
     return means.reindex(full).reset_index(drop=True), 24.0
 
 
-def _lag1(values: np.ndarray) -> float:
-    series = pd.Series(values)
-    value = series.autocorr(lag=1)
-    return 0.0 if value is None or not math.isfinite(value) else float(value)
+def _autocorrelation(values: np.ndarray) -> np.ndarray:
+    """Autokorrelation je Abstand 0 … N−1; Lücken (NaN) zählen nicht mit."""
+    finite = np.isfinite(values)
+    if finite.sum() < 3:
+        return np.ones(1)
+    centered = np.where(finite, values - values[finite].mean(), 0.0)
+    size = 2 * values.size
+    products = np.fft.irfft(np.abs(np.fft.rfft(centered, size)) ** 2, size)[: values.size]
+    mask = np.fft.rfft(finite.astype(float), size)
+    pairs = np.rint(np.fft.irfft(np.abs(mask) ** 2, size)[: values.size])
+    covariance = np.where(pairs > 0, products / np.maximum(pairs, 1), 0.0)
+    if covariance[0] <= 0:
+        return np.ones(1)
+    return covariance / covariance[0]
 
 
 def _effective_n(n: int, x: np.ndarray, y: np.ndarray) -> float:
-    product = _lag1(x) * _lag1(y)
-    return float(np.clip(n * (1 - product) / (1 + product), 3, n))
+    """Effektive Zahl unabhängiger Wertepaare nach Bretherton, siehe Modulbeschreibung."""
+    rows = min(x.size, y.size)
+    a, b = _autocorrelation(x)[: rows // 2], _autocorrelation(y)[: rows // 2]
+    lags = min(a.size, b.size)
+    if lags < 2:
+        return float(max(n, 3))
+    a, b = a[1:lags], b[1:lags]
+    stop = np.flatnonzero((a <= 0) | (b <= 0))
+    count = int(stop[0]) if stop.size else a.size
+    k = np.arange(1, count + 1)
+    inflation = 1 + 2 * np.sum((1 - k / rows) * a[:count] * b[:count])
+    return float(np.clip(n / max(inflation, 1e-9), 3, n))
 
 
 def _p_value(r: float, n_eff: float) -> float:

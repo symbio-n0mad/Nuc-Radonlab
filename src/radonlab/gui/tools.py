@@ -135,6 +135,8 @@ class WhatIfDialog(_PlotDialog):
         if suggestion is not None and suggestion[1] == "room" and suggestion[0].exchange > 0:
             self.source.setText(f"{suggestion[0].source_per_volume:.3g}")
             self.exchange.setText(f"{suggestion[0].exchange:.3g}")
+            # Die Quellstärke gilt nur zusammen mit der Außenkonzentration des Anstiegs.
+            self.ambient.setText(f"{float(convert(suggestion[0].ambient, BQ_M3, unit)):.3g}")
         room = QFormLayout()
         for key, widget in (("wi_source", self.source), ("wi_exchange", self.exchange),
                             ("wi_ambient", self.ambient), ("wi_extra", self.extra)):
@@ -329,17 +331,38 @@ class CalibrationDialog(_PlotDialog):
         self.inputs.addWidget(compute)
         for _ in range(3):
             self.add_row()
+        # Der Dialog bleibt offen, während Reihen dazukommen oder entfernt werden.
+        workspace.entries_changed.connect(self.refresh_series)
 
     def _radon(self):
         return [entry for entry in self.workspace.entries() if entry.series.quantity == RADON]
+
+    def _fill_combo(self, combo: QComboBox, empty: str) -> None:
+        """Füllt eine Auswahl mit den aktuellen Radonreihen und behält die Wahl, wenn möglich."""
+        chosen = combo.currentData()
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem(empty, None)
+        for entry in self._radon():
+            combo.addItem(entry.name, entry.key)
+        index = combo.findData(chosen) if chosen is not None else 0
+        combo.setCurrentIndex(max(index, 0))
+        combo.blockSignals(False)
+
+    def refresh_series(self) -> None:
+        """Gleicht die Reihen-Auswahlen mit dem Arbeitsbereich ab (entfernte fallen weg)."""
+        for row in range(self.table.rowCount()):
+            self._fill_combo(self.table.cellWidget(row, 1), "–")
+        self._fill_combo(self.predict, tr("none", self.lang))
+
+    def _exists(self, key: int | None) -> bool:
+        return key is not None and any(entry.key == key for entry in self.workspace.entries())
 
     def add_row(self) -> None:
         row = self.table.rowCount()
         self.table.insertRow(row)
         combo = QComboBox()
-        combo.addItem("–", None)
-        for entry in self._radon():
-            combo.addItem(entry.name, entry.key)
+        self._fill_combo(combo, "–")
         self.table.setCellWidget(row, 1, combo)
         for column in (0, 2, 3, 4, 5, 6):
             self.table.setItem(row, column, QTableWidgetItem(""))
@@ -356,7 +379,7 @@ class CalibrationDialog(_PlotDialog):
         """Leckrate und Unsicherheit aus den gewählten Reihen (automatisches Fenster)."""
         for row in range(self.table.rowCount()):
             key = self.table.cellWidget(row, 1).currentData()
-            if key is None:
+            if not self._exists(key):
                 continue
             try:
                 lambda_leak, sigma = self._leak(key)
@@ -393,7 +416,7 @@ class CalibrationDialog(_PlotDialog):
             wall = _number(self.wall.text())
             classified = []
             key = self.predict.currentData()
-            if key is not None:
+            if self._exists(key):
                 lambda_leak, sigma = self._leak(key)
                 x, sigma_x = calibration.invert(lambda_leak, sigma)
                 classified.append((self.workspace.get(key).name, x, sigma_x, lambda_leak))

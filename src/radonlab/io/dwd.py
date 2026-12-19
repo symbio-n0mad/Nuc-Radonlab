@@ -15,7 +15,13 @@ Ablauf
    Vorjahres, vom DWD geprüft und korrigiert). Beide überschneiden sich. Bei Überschneidung gilt
    der Wert aus „historical“; „recent“ füllt nur auf, was dort fehlt.
 3. **Lesen:** Spalte ``MESS_DATUM`` ist die Stunde in UTC (``JJJJMMTTHH``), ``-999`` steht für
-   fehlende Werte. Die Werte sind Momentaufnahmen zur vollen Stunde.
+   fehlende Werte. Temperatur, Feuchte und Luftdruck sind Werte zur vollen Stunde
+   (``stamp_at="point"``). Der Niederschlag ist die Stundensumme („stdl. Niederschlagshoehe“, 1 h
+   Bezugszeitraum), der Wind das Stundenmittel aus 10-Minutenmitteln; beide gelten für die Stunde,
+   die mit ``MESS_DATUM`` endet (``stamp_at="interval_end"``), siehe :data:`STAMPS`. Ältere Daten
+   in „historical“ sind laut den Metadaten der Stationen teils in MEZ angegeben (Wind bis etwa
+   2003, Temperatur und Feuchte bis 1991); radonlab liest alles als UTC. Für Messungen ab 2004
+   spielt das keine Rolle.
 
 Downloads werden im Zwischenspeicher abgelegt (siehe :func:`default_cache`); „recent“-
 Dateien werden nach einem Tag erneuert.
@@ -104,6 +110,9 @@ PARAMETERS = {
     "wind_speed": ("wind", "FF", "F", "wind_speed", "m/s", "Wind"),
     "precipitation": ("precipitation", "RR", "R1", "precipitation", "mm", "Niederschlag"),
 }
+
+#: Lage des Zeitstempels je Messgröße (siehe Modulbeschreibung); fehlt eine, gilt ``"point"``.
+STAMPS = {"wind_speed": "interval_end", "precipitation": "interval_end"}
 
 Fetch = Callable[[str], bytes]
 
@@ -348,8 +357,8 @@ class Client:
             values = values.reindex(grid)
             result.append(Series(
                 f"DWD {station.name} {label}", values.to_numpy(dtype=float), 3600.0,
-                quantity=kind, unit=unit, anchor=TimeAnchor("start", grid[0]),
-                stamp_at="interval_start",
+                quantity=kind, unit=unit, anchor=TimeAnchor("start", grid[0] - _offset(parameter)),
+                stamp_at=STAMPS.get(parameter, "point"),
                 metadata={"format": "dwd", "station": station.id, "station_name": station.name,
                           "lat": station.lat, "lon": station.lon, "height": station.height,
                           "parameter": parameter, "source": "DWD Climate Data Center"},
@@ -357,6 +366,11 @@ class Client:
         if not result:
             raise RadonlabError(" ".join(notes) + " Bitte eine andere Station wählen.")
         return WeatherResult(result, notes)
+
+
+def _offset(parameter: str) -> pd.Timedelta:
+    """Abstand vom Intervallbeginn zum ersten Stempel: eine Stunde bei Stempel am Intervallende."""
+    return pd.Timedelta(hours=1) if STAMPS.get(parameter) == "interval_end" else pd.Timedelta(0)
 
 
 class _NoFiles(RadonlabError):

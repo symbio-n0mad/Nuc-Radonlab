@@ -45,6 +45,8 @@ die Darstellung: Name, Farbe, Linienstärke, Linienart.
 ``Halbwertszeit``
    Abklingversuch der ausgewählten Reihe mit Fit, Fenster per Maus und Dichtigkeit, siehe
    :doc:`physik`. Mit einer Luftdruck-Reihe zeigt der Text auch das „Atmen“ des Gefäßes.
+   Ein fester Offset und die Raumluft stehen in der eingestellten Einheit; beim Wechsel der
+   Einheit werden die Felder umgerechnet.
 ``Anstieg``
    Anstieg nach dem Lüften (Raum) oder mit Quelle im Gefäß: Luftwechsel bzw. Leckrate und
    Quellstärke, siehe :doc:`raum` und :doc:`physik`.
@@ -84,7 +86,7 @@ Bereich aus.
 
 ``Ausschließen``
    Die Werte der ausgewählten Reihe in diesem Bereich zählen nicht mehr für Kennzahlen und
-   Muster. Sie bleiben als graue gepunktete Linie sichtbar, die Rohdaten bleiben erhalten.
+   Muster. Maßgeblich sind die gezeichneten Punkte (Zeitstempel der Werte). Sie bleiben als graue gepunktete Linie sichtbar, die Rohdaten bleiben erhalten.
 ``Wieder einschließen``
    Hebt das Ausschließen im Bereich auf.
 ``Achse aussparen``
@@ -99,7 +101,12 @@ Bereich aus.
 Ein Rechtsklick außerhalb eines Bereichs bietet zusätzlich **Ereignis hier eintragen …** und
 **Notiz hier anheften …**.
 
-Gesättigte Abschnitte erscheinen als graue Fläche hinter der Kurve.
+Gesättigte Abschnitte erscheinen als graue Fläche hinter der Kurve. Die Fläche deckt die
+Messintervalle der gesättigten Werte ab, so ist auch ein einzelner gesättigter Wert zu sehen.
+
+Die **Glättung** ist ein zentriertes gleitendes Mittel über die eingestellte Dauer. Bei einer
+geraden Anzahl von Werten im Fenster zählen die beiden Randwerte halb, damit das Mittel genau auf
+dem Zeitpunkt liegt. Werte in ausgesparten Zeiträumen gehen nicht ein, im Verlauf wie im Export.
 
 Einstellungen
 -------------
@@ -124,7 +131,10 @@ Export
 ------
 
 **Plot exportieren** (Strg+E) speichert die gerade sichtbare Ansicht als PDF, PNG oder SVG. Der
-Export ist immer hell, damit er sich drucken lässt, und nutzt die eigenen Farben der Reihen.
+Export ist immer hell, damit er sich drucken lässt, und nutzt die eigenen Farben der Reihen, auch
+bei gleichen Namen. Ohne sichtbare Reihe gibt es nichts zu exportieren; mehr als acht Reihen in
+einem Plot meldet das Programm. Der Bericht übernimmt Ergebnisse aus Halbwertszeit, Anstieg und
+Lüften nur, solange sie zur ausgewählten Reihe und zur eingestellten Einheit passen.
 Sitzungen, Datenexport und Bericht: siehe :doc:`sitzungen`.
 
 Für Entwickler

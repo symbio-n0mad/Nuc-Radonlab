@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 
 from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import tr
@@ -45,13 +46,17 @@ def describe_decay(decay: DecayResult, leak: LeakResult | None, unit: str, lang:
     lines.append(tr("fit_quality_line", lang, chi=decay.chi2_red))
     if leak is not None:
         lines.append(f"{tr('leak_title', lang)}:")
+        undetermined = (not leak.detected and leak.upper_limit is not None
+                        and not math.isfinite(leak.upper_limit))
         if leak.detected:
             lines.append("  " + tr("leak_rate_line", lang, l=leak.lambda_leak,
                                    s=leak.lambda_leak_sigma, share=leak.leak_share,
                                    tl=leak.leak_half_life_h))
+        elif undetermined:  # instabiles Fenster: keine Obergrenze, kein Leckfluss
+            lines.append("  " + tr("leak_undetermined_line", lang))
         else:
             lines.append("  " + tr("leak_none_line", lang, u=leak.upper_limit))
-        if leak.flow_l_per_h is not None:
+        if leak.flow_l_per_h is not None and not undetermined:
             lines.append("  " + tr("leak_flow_line", lang, q=leak.flow_l_per_h,
                                    k=leak.area_over_length_mm))
             if leak.hole_diameter_mm is not None and wall_mm is not None:

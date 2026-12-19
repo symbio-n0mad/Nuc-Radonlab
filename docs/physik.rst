@@ -22,8 +22,9 @@ oder mit der Maus im oberen Plot aufgezogen; **Automatisch** stellt es zurück.
 
 Ergebnis für ``HWZ-hermetisch-Fass.txt`` (5-L-Fass):
 
-* Scheinbare Halbwertszeit 78,9 h ± 0,3 h (statistisch) ± 0,8 h (Fensterwahl), also 86 % der
-  Halbwertszeit von Radon.
+* Scheinbare Halbwertszeit 78,9 h ± 0,3 h (statistisch) ± 0,6 h (Fensterwahl), also 86 % der
+  Halbwertszeit von Radon. Die statistische Unsicherheit enthält schon den Faktor 1,24 für
+  korrelierte Abweichungen (siehe unten).
 * Leckrate 0,0012 1/h; das Leck verursacht 14 % des Verlusts.
 * Mit 4,5 L Gasvolumen und 3 mm Wand entspricht das einem 0,8-mm-Loch, wenn nur Diffusion
   wirkte. Volumen und Wand sind hier Annahmen.
@@ -34,12 +35,25 @@ Modell und Fit
 Modell, Wahl des Fitfensters, Gewichtung, Unsicherheiten und Prüfungen sind bei
 :mod:`radonlab.physics.decay` beschrieben. Das Wichtigste in Kürze:
 
-* Gesättigte Werte (3696 Bq/m³) und die ersten 6 h danach gehen nie in den Fit ein.
+* Gesättigte Werte (3696 Bq/m³) gehen nie in den Fit ein, beim automatisch bestimmten Fenster
+  auch nicht die ersten 6 h danach. Bei mehreren gesättigten Abschnitten gilt der längste
+  Abschnitt ohne Sättigung.
 * Das Fenster endet automatisch dort, wo vom Zerfall nur noch so viel übrig ist wie das Rauschen
   eines Einzelwerts. Was danach kommt, ist Hintergrund und bringt keine Information über die
   Halbwertszeit.
 * Der Offset :math:`B` muss in aller Regel mitgefittet werden. Mit Offset null ergäbe der
   Fass-Datensatz 110 h statt 79 h.
+* **Unsicherheiten:** Die statistische kommt aus der Kovarianzmatrix des Fits. Sind
+  aufeinanderfolgende Abweichungen korreliert (beim Fass: 0,12 zur Nachbarstunde), wird sie mit
+  :math:`f = \sqrt{1 + 2\sum_k \rho_k}` vergrößert; die Summe der Autokorrelationen
+  :math:`\rho_k` bricht nach Geyer ab, sobald zwei aufeinanderfolgende Glieder zusammen nicht
+  mehr positiv sind. Die Fensterunsicherheit vergleicht Fits mit später beginnendem Fenster. Ein
+  kürzeres Fenster streut schon durch das Rauschen um :math:`\sqrt{\sigma_s^2 - \sigma^2}`;
+  gezählt wird nur, was darüber hinausgeht. Ohne echte Abhängigkeit vom Fenster ist sie darum
+  meist null. Simuliert mit dem Fass-Verlauf ohne jede Fensterabhängigkeit: Die Halbwertszeit
+  streut um 0,25 h, die statistische Unsicherheit beträgt 0,27 h, die Fensterunsicherheit im
+  Mittel 0,14 h (vorher 0,96 h). Am echten Fass bleiben 0,6 h; das Ergebnis hängt dort also
+  wirklich etwas vom Fenster ab.
 * Die logarithmische Darstellung zeigt einen reinen Zerfall als Gerade. Darunter stehen die
   Abweichungen in Vielfachen der Zählstatistik; sie sollten zufällig um null streuen.
 
@@ -107,7 +121,9 @@ Bleibt eine Quelle im Gefäß, steigt die Konzentration bis zu einem Endwert an.
 
 Der Fit liefert die Rate :math:`\Lambda = \lambda_\text{Rn} + \lambda_L` (daraus die Leckrate)
 und die Quelle :math:`E/V = \Lambda C_\infty - \lambda_L C_a`, mit dem Gasvolumen auch
-:math:`E` in Bq/h. Die drei Thoron-Fälle gelten wie beim Zerfall. Bei einer Quelle mit Thoron
+:math:`E` in Bq/h. Die drei Thoron-Fälle gelten wie beim Zerfall. Spricht das Gerät auf Thoron
+selbst an, ist dieser Anteil konstant und steckt in :math:`C_0` und :math:`C_\infty`; die
+berechnete Radonquelle ist dann um :math:`\Lambda` mal diesen Anteil zu hoch. Bei einer Quelle mit Thoron
 wächst Pb-212 mit gut 10 h Halbwertszeit heran; der Fit kann diesen Anteil mitbestimmen. Gesättigte Werte am
 Ende werden mit Schutzabstand ausgelassen. Liegt der Endwert über 3696 Bq/m³, ist er nur
 hochgerechnet; radonlab weist darauf hin. Die Raum-Variante steht unter :doc:`raum`.

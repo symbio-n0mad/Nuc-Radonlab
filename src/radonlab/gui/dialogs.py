@@ -56,7 +56,9 @@ class AnchorDialog(QDialog):
         self.stamp = QComboBox()
         self.stamp.addItem(tr("stamp_end", lang), "interval_end")
         self.stamp.addItem(tr("stamp_start", lang), "interval_start")
-        self.stamp.setCurrentIndex(0 if series.stamp_at == "interval_end" else 1)
+        if series.stamp_at == "point":  # Momentanwerte (Wetter, Sensoren) behalten ihre Art
+            self.stamp.addItem(tr("stamp_point", lang), "point")
+        self.stamp.setCurrentIndex(max(self.stamp.findData(series.stamp_at), 0))
         self.preview = QLabel()
         info = QLabel(tr("anchor_info", lang, n=len(series), step=format_hours(series.step_h),
                          duration=format_duration(series.duration_h)))
@@ -73,6 +75,10 @@ class AnchorDialog(QDialog):
         when = anchor.when.tz_convert(tz) if anchor else pd.Timestamp.now(tz=tz).floor("min")
         self.time_edit.setDateTime(QDateTime.fromString(when.strftime("%d.%m.%Y %H:%M"),
                                                         _DATE_FORMAT))
+        # Das Feld zeigt nur Minuten. Bleibt die Zeit unverändert, gilt der alte Zeitpunkt mit
+        # seinen Sekunden weiter (etwa ein Anker aus der Geräte-Auslesezeit).
+        self._initial = (self.time_edit.dateTime().toString("yyyy-MM-dd HH:mm"),
+                         anchor.when if anchor else None)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                                    | QDialogButtonBox.StandardButton.Cancel)
@@ -102,6 +108,8 @@ class AnchorDialog(QDialog):
             return None, stamp_at
         text = self.time_edit.dateTime().toString("yyyy-MM-dd HH:mm")
         kind = "end" if self.end_button.isChecked() else "start"
+        if text == self._initial[0] and self._initial[1] is not None:
+            return TimeAnchor(kind, self._initial[1]), stamp_at
         return TimeAnchor(kind, localize(text, self.tz)), stamp_at
 
     def _update_preview(self, *_args) -> None:

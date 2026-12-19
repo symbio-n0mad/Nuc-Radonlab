@@ -101,7 +101,13 @@ def _is_rd200(series: Series) -> bool:
 
 
 def _mark_limits(series: Series) -> tuple[Series, list[SaturationRun]]:
-    """Markiert Werte auf den Grenzen des Messbereichs einer Größe."""
+    """Markiert Werte auf den Grenzen des Messbereichs einer Größe.
+
+    Wetterdaten des DWD bleiben unmarkiert: Dort ist eine Feuchte von 100 % ein echter Messwert
+    (Nebel), keine Grenze eines Sensors.
+    """
+    if series.metadata.get("format") == "dwd":
+        return series, []
     limits = quantity(series.quantity)
     values = np.nan_to_num(series.values, nan=np.inf if limits.lower is not None else -np.inf)
     at_limit = np.zeros(values.size, dtype=bool)

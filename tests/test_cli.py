@@ -44,7 +44,8 @@ def test_end_wins_over_start_on_command_line(data_dir, capsys):
 def test_crop_by_date(data_dir, capsys):
     path = str(data_dir / "messwerte_buero.txt")
     assert main(["info", path, "--from", "2025-06-01", "--to", "2025-06-30", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)[0]["n_total"] == 29 * 24
+    # Ein Ende ohne Uhrzeit schließt den Tag ein: ganzer Juni.
+    assert json.loads(capsys.readouterr().out)[0]["n_total"] == 30 * 24
 
 
 def test_bad_file_does_not_stop_good_file(data_dir, capsys):

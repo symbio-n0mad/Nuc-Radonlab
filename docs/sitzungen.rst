@@ -41,7 +41,9 @@ Einträge anlegen:
 * Seitenleiste **Tagebuch → Neu …**,
 * Rechtsklick in den Verlauf → **Ereignis hier eintragen …**,
 * markierter Bereich (Umschalt + Ziehen) → Rechtsklick → **Als Ereignis ins Tagebuch …**,
-* **CSV importieren …** (Spalten ``start, end, category, text``),
+* **CSV importieren …** (Spalten ``start, end, category, text``; radonlab schreibt die Zeiten mit
+  Abstand zu UTC wie ``2025-10-26 02:30+01:00``, damit die doppelte Stunde im Herbst eindeutig
+  bleibt),
 * eine Datei ohne Messwerte, aber mit Start und Ende laden (wie ``messwerte_urlaub.txt``): Sie
   wird als Zeitraum übernommen.
 
@@ -70,9 +72,9 @@ Export
    Die sichtbare Ansicht als PDF, PNG oder SVG. Der Verlauf enthält Tagebuch, Notizen und
    ausgesparte Zeiträume.
 ``Daten exportieren (CSV)``
-   Die ausgewählte Reihe mit Ortszeit, UTC, Messdauer, Wert in der Anzeigeeinheit und den
-   Markierungen „gesättigt“ und „ausgeschlossen“. Beschreibung der Spalten:
-   :func:`radonlab.io.export.series_frame`.
+   Die ausgewählte Reihe mit Ortszeit, UTC, Messdauer, Wert in der Anzeigeeinheit, den
+   Markierungen „gesättigt“, „ausgeschlossen“ und „ungültig“ sowie der Lage des Zeitstempels. Die
+   Datei lässt sich wieder öffnen. Beschreibung der Spalten: :func:`radonlab.io.export.series_frame`.
 
 Bericht
 -------

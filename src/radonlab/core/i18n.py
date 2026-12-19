@@ -94,6 +94,25 @@ _TEXTS = {
         "Anteil an der Streuung: Trend {trend:.0%}, periodisch {seasonal:.0%}, Rest {rest:.0%}",
         "Share of variance: trend {trend:.0%}, periodic {seasonal:.0%}, remainder {rest:.0%}",
     ),
+    "spectrum_line": (
+        "{name}: Gipfel über der Rauschgrenze ({level:.0%}, rotes Rauschen): {peaks}",
+        "{name}: peaks above the noise limit ({level:.0%}, red noise): {peaks}",
+    ),
+    "noise_limit": ("Rauschgrenze {level:.0%}", "noise limit {level:.0%}"),
+    "spectrum_gaps": (
+        "  {share:.0%} der Werte fehlen; die Amplituden sind darauf korrigiert.",
+        "  {share:.0%} of the values are missing; the amplitudes are corrected for it.",
+    ),
+    "daily_shifted": (
+        "Hinweis: {name}: Die Tageslinie liegt bei {period:.2f} h statt 24 h (Amplitude {amp},"
+        " bei genau 24 h nur {amp24}). Das Tagesmuster läuft gegen die Uhr der Zeitachse, ein"
+        " Tagesprofil über die ganze Messung verwischt es. Tagesprofile je Monat prüfen"
+        " (--group month); mögliche Ursache: ein Neustart oder eine Pause des Geräts.",
+        "Note: {name}: the daily line is at {period:.2f} h instead of 24 h (amplitude {amp},"
+        " only {amp24} at exactly 24 h). The daily pattern drifts against the clock of the time"
+        " axis; a daily profile over the whole measurement smears it. Check daily profiles per"
+        " month (--group month); possible cause: a restart or pause of the device.",
+    ),
     # Zerfall und Dichtigkeit
     "title_decay": ("Abklingversuch", "Decay experiment"),
     "fit_window": ("Fitfenster", "Fit window"),
@@ -139,6 +158,10 @@ _TEXTS = {
     "leak_none_line": (
         "Kein Leck nachweisbar; Leckrate unter {u:.5f} 1/h (95 %)",
         "No leak detectable; leak rate below {u:.5f} 1/h (95 %)",
+    ),
+    "leak_undetermined_line": (
+        "Leckrate nicht bestimmbar: Das Fitfenster ist instabil.",
+        "Leak rate cannot be determined: the fit window is unstable.",
     ),
     "leak_flow_line": (
         "Leckfluss {q:.4f} L/h; A/L_eff = {k:.3f} mm (Diffusion)",
@@ -232,6 +255,12 @@ _TEXTS = {
         "between {low:.0f} and {high:.0f} {unit}",
     ),
     "whatif_without_line": ("Ohne Lüften: {c:.0f} {unit}", "Without airing: {c:.0f} {unit}"),
+    "whatif_without_closed_line": (
+        "Ohne Lüften (Fenster zu, ohne dauerhaft zusätzlichen Luftwechsel): {c:.0f} {unit}",
+        "Without airing (windows closed, no permanent extra exchange): {c:.0f} {unit}",
+    ),
+    "whatif_label_extra": ("{n}× lüften, dazu dauerhaft {k:g} 1/h",
+                           "{n}× airing plus a permanent {k:g} 1/h"),
     "whatif_needed": ("Für höchstens {t:.0f} {unit} im Mittel: {n}-mal am Tag lüften",
                       "For a mean of at most {t:.0f} {unit}: air {n} times a day"),
     "whatif_impossible": ("Auch {n}-mal am Tag lüften reicht für {t:.0f} {unit} nicht.",

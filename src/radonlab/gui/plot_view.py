@@ -18,7 +18,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QLabel, QSplitter, QVBoxLayout, QWidget
 
 from radonlab.core.i18n import tr, weekday_names
-from radonlab.core.quantities import axis_label
+from radonlab.core.quantities import RADON, axis_label
 from radonlab.core.series import Flag, epoch_seconds
 from radonlab.core.units import BQ_M3, convert
 from radonlab.gui.settings import Settings
@@ -118,6 +118,7 @@ class TimeSeriesView(QWidget):
         self.mode = "time"
         self.smoothing_h = 0.0
         self.hidden_names: list[str] = []
+        self.main_kind = RADON  # Größe im oberen Feld; Notizen werden nur für Radon umgerechnet
         self._drawn: list[tuple[Entry, np.ndarray, np.ndarray]] = []
         self._items: list = []
 
@@ -314,6 +315,7 @@ class TimeSeriesView(QWidget):
                 kinds.append(entry.series.quantity)
         kinds.sort(key=lambda key: key != "radon")
         main_kind = kinds[0] if kinds else "radon"
+        self.main_kind = main_kind
         self._build_extras(kinds[1:])
         unit = self.settings.unit
         main_unit = unit
@@ -416,7 +418,8 @@ class TimeSeriesView(QWidget):
                 self._items.append(span)
         for index, note in enumerate(self.workspace.annotations):
             x = float(gaps.compress([note.time.timestamp()])[0])
-            y = float(convert(note.value, BQ_M3, unit))
+            y = float(convert(note.value, BQ_M3, unit)) if self.main_kind == RADON \
+                else float(note.value)
             dot = pg.ScatterPlotItem([x], [y], size=7, brush=pg.mkBrush(self.theme.text),
                                      pen=pg.mkPen(None))
             label = _NoteItem(index, note.text, self.theme)
@@ -442,8 +445,13 @@ class TimeSeriesView(QWidget):
         edges = np.flatnonzero(np.diff(np.concatenate(([0], saturated.astype(int), [0]))))
         brush = QColor(self.theme.band)
         brush.setAlpha(140)
+        # Die Fläche deckt die Messintervalle ab; ein einzelner gesättigter Wert bliebe sonst
+        # eine unsichtbare Fläche ohne Breite.
+        step = series.step_s if self.mode == "time" else series.step_h
+        begin = x - step if series.stamp_at == "interval_end" else x
         for first, stop in zip(edges[::2], edges[1::2], strict=True):
-            band = pg.LinearRegionItem(values=(x[first], x[stop - 1]), movable=False,
+            band = pg.LinearRegionItem(values=(begin[first], begin[stop - 1] + step),
+                                       movable=False,
                                        brush=brush, pen=pg.mkPen(None))
             band.setZValue(-5)
             if target is None or target is self.item:
@@ -519,11 +527,13 @@ class TimeSeriesView(QWidget):
         if self.mode == "elapsed":
             position = series.elapsed_h
         else:
-            if series.mid_times is None:
+            # Dieselben Zeitpunkte wie die gezeichneten Punkte, sonst träfe die Auswahl Werte
+            # einen halben Messabstand neben dem markierten Bereich.
+            if series.times is None:
                 return None
             gaps = self.gaps
             low, high = (float(value) for value in gaps.expand([low, high]))
-            position = epoch_seconds(series.mid_times)
+            position = epoch_seconds(series.times)
         return (position >= low) & (position <= high)
 
     def selected_seconds(self) -> tuple[float, float] | None:
@@ -548,24 +558,45 @@ class TimeSeriesView(QWidget):
             plot.getViewBox().enableAutoRange(axis="y")
 
     # Export
-    def export_spec(self) -> PlotSpec | PanelSpec:
-        """Plotbeschreibung für den Export mit matplotlib, inklusive eigener Farben."""
+    def export_spec(self) -> PlotSpec | PanelSpec | None:
+        """Plotbeschreibung für den Export mit matplotlib, inklusive eigener Farben.
+
+        ``None``, wenn keine Reihe zu sehen ist (alle ausgeblendet oder ohne Uhrzeit).
+
+        Raises:
+            RadonlabError: Mehr Reihen als ein Plot unterscheidbar zeigen kann.
+        """
         entries = [entry for entry in self.workspace.visible()
                    if self.mode == "elapsed" or entry.series.anchor is not None]
+        if not entries:
+            return None
         xaxis = "time" if self.mode == "time" else "hours"
         session = self.workspace.to_session()
         spec = stacked_timeseries_spec([entry.series for entry in entries], self.settings.unit,
                                        self.settings.tz, xaxis, self.settings.thresholds,
                                        self.smoothing_h or None, self.settings.language,
                                        session.events, session.annotations, session.gaps)
-        by_name = {entry.name: entry for entry in entries}
+        # Zuordnung über die Lage, nicht über den Namen: Namen dürfen gleich sein oder „:“
+        # enthalten. Je Feld eine Größe in derselben Reihenfolge wie in der Plotbeschreibung,
+        # ``line.slot`` ist der Platz der Reihe in ihrem Feld.
+        kinds: list[str] = []
+        for entry in entries:
+            if entry.series.quantity not in kinds:
+                kinds.append(entry.series.quantity)
+        kinds.sort(key=lambda key: key != RADON)
+        groups = [[entry for entry in entries if entry.series.quantity == kind] for kind in kinds]
         panels = spec.panels if isinstance(spec, PanelSpec) else [spec]
-        for line in (line for panel in panels for line in panel.lines):
-            entry = by_name.get(line.label.split(":")[0]) or by_name.get(line.label)
-            if entry is None:
-                continue
-            line.color = entry_color(entry, LIGHT)
-            line.width = entry.style.width if line.emphasis == "normal" else None
-            line.dashed = entry.style.line == "dash"
-            line.dotted = entry.style.line == "dot"
+        for panel, group in zip(panels, groups, strict=True):
+            for line in panel.lines:
+                if line.slot >= len(group):
+                    continue
+                self._style_line(line, group[line.slot])
         return spec
+
+    @staticmethod
+    def _style_line(line, entry: Entry) -> None:
+        """Übernimmt Farbe, Stärke und Linienart einer Reihe in die Exportlinie."""
+        line.color = entry_color(entry, LIGHT)
+        line.width = entry.style.width if line.emphasis == "normal" else None
+        line.dashed = entry.style.line == "dash"
+        line.dotted = entry.style.line == "dot"

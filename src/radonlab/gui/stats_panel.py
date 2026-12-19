@@ -44,6 +44,12 @@ class StatsPanel(QTableWidget):
             header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.setWordWrap(only_current)
         self._pending: dict[int, tuple] = {}
+        #: Fehlgeschlagene Rechnungen: Kennung → (Stand, Meldung). Bleibt sichtbar, bis sich die
+        #: Reihe ändert, statt nach dem nächsten Neuzeichnen wieder „wird berechnet“ zu zeigen.
+        self._errors: dict[int, tuple[tuple, str]] = {}
+        # Eigener Aufgabenschlüssel je Tabelle: Seitenleiste und Vergleich teilen sich den
+        # TaskRunner, und ein gemeinsamer Schlüssel ließe die Meldung nur bei einer ankommen.
+        self._task_prefix = f"summary-{'current' if only_current else 'all'}"
         workspace.entries_changed.connect(self.refresh)
         workspace.entry_updated.connect(self.refresh)
         workspace.current_changed.connect(self.refresh)
@@ -64,15 +70,20 @@ class StatsPanel(QTableWidget):
             entries = self.workspace.visible()
         lang, unit, tz = self.settings.language, self.settings.unit, self.settings.tz
         thresholds = self.settings.thresholds
+        errors = {}
         for entry in entries:
             token = (id(entry.series), thresholds, tz)
-            if entry.summary is None and self._pending.get(entry.key) != token:
+            failed = self._errors.get(entry.key)
+            if entry.summary is None and failed is not None and failed[0] == token:
+                errors[entry.key] = failed[1]
+            elif entry.summary is None and self._pending.get(entry.key) != token:
                 self._pending[entry.key] = token
+                self._errors.pop(entry.key, None)
                 series, key = entry.series, entry.key
                 self.runner.submit(
-                    f"summary-{key}",
+                    f"{self._task_prefix}-{key}",
                     lambda series=series: summarize(series, thresholds=thresholds, tz=tz),
-                    lambda result, key=key: self._done(key, result),
+                    lambda result, key=key, series=series: self._done(key, series, result),
                     lambda error, key=key: self._failed(key, error),
                 )
         ready = [entry for entry in entries if entry.summary is not None]
@@ -80,7 +91,8 @@ class StatsPanel(QTableWidget):
         labels = [label for label, _ in rows[0]] if rows else []
         self.clear()
         if self.only_current:
-            self._fill_sidebar(entries, rows[0] if rows else [], lang)
+            self._fill_sidebar(entries, rows[0] if rows else [], lang,
+                               errors.get(entries[0].key) if entries else None)
             return
         self.setColumnCount(len(entries))
         self.setRowCount(len(labels) if labels else (1 if entries else 0))
@@ -88,12 +100,14 @@ class StatsPanel(QTableWidget):
         self.setVerticalHeaderLabels(labels or [""] * self.rowCount())
         for column, entry in enumerate(entries):
             if entry.summary is None:
-                self.setItem(0, column, QTableWidgetItem(tr("computing", lang)))
+                self.setItem(0, column, QTableWidgetItem(errors.get(entry.key)
+                                                         or tr("computing", lang)))
                 continue
             for row, (_, text) in enumerate(rows[ready.index(entry)]):
                 self.setItem(row, column, _value_item(text))
 
-    def _fill_sidebar(self, entries: list, rows: list[tuple[str, str]], lang: str) -> None:
+    def _fill_sidebar(self, entries: list, rows: list[tuple[str, str]], lang: str,
+                      error: str | None = None) -> None:
         """Eine Reihe als Liste: links die Bezeichnung, rechts der Wert."""
         self.setColumnCount(2 if entries else 0)
         if not entries:
@@ -102,7 +116,7 @@ class StatsPanel(QTableWidget):
         self.setHorizontalHeaderLabels([entries[0].name, ""])
         if not rows:
             self.setRowCount(1)
-            self.setItem(0, 0, QTableWidgetItem(tr("computing", lang)))
+            self.setItem(0, 0, QTableWidgetItem(error or tr("computing", lang)))
             return
         header = self.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -125,15 +139,23 @@ class StatsPanel(QTableWidget):
         super().resizeEvent(event)
         self._fit_value_column()
 
-    def _done(self, key: int, summary) -> None:
+    def _done(self, key: int, series, summary) -> None:
         self._pending.pop(key, None)
+        entries = {entry.key: entry for entry in self.workspace.entries()}
+        entry = entries.get(key)
+        # Die andere Tabelle kann dieselbe Reihe schon fertig gerechnet haben; ein zweites
+        # Setzen würde alle Ansichten unnötig neu rechnen lassen.
+        if entry is None or entry.series is not series or entry.summary is not None:
+            return  # entfernt, inzwischen geändert oder schon von der anderen Tabelle gesetzt
         self.workspace.set_summary(key, summary)
 
     def _failed(self, key: int, error: str) -> None:
         # Die Kennung bleibt vermerkt, damit dieselbe Rechnung nicht endlos neu startet.
-        for column in range(self.columnCount()):
-            if self.horizontalHeaderItem(column).text() == self.workspace.get(key).name:
-                self.setItem(0, column, QTableWidgetItem(error))
+        token = self._pending.get(key)
+        if token is None or key not in {entry.key for entry in self.workspace.entries()}:
+            return  # Reihe inzwischen entfernt
+        self._errors[key] = (token, error)
+        self.refresh()
 
 
 def _value_item(text: str) -> QTableWidgetItem:

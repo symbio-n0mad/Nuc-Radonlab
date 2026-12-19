@@ -118,7 +118,7 @@ def test_group_by_diary():
 def test_series_csv_export(office, tmp_path):
     frame = series_frame(office, "pCi/L")
     assert list(frame.columns) == ["time_local", "time_utc", "elapsed_h", "value", "unit",
-                                   "quantity", "saturated", "excluded"]
+                                   "quantity", "saturated", "excluded", "invalid", "stamp"]
     assert frame["value"].iloc[0] == pytest.approx(97 / 37)
     assert frame["excluded"].sum() == 11 and frame["saturated"].sum() == 1
     assert frame["time_local"].iloc[-1] == "2025-07-28 12:03:00"

@@ -51,8 +51,9 @@ Die Linie ist der Mittelwert je Bin (``--stat median`` für den Median). Die Fl�
    Mittelwert ± eine Standardabweichung.
 ``ci``
    Den 95-%-Vertrauensbereich des Mittelwerts. Er wird aus den Mittelwerten je Zyklus berechnet,
-   weil aufeinanderfolgende Stunden nicht unabhängig sind. Die Formel steht bei
-   :mod:`radonlab.analysis.fold`.
+   weil aufeinanderfolgende Stunden nicht unabhängig sind. Weil auch aufeinanderfolgende Tage
+   bzw. Wochen zusammenhängen, zählt nur die effektive Zahl der Zyklen; im Büro wird der Bereich
+   dadurch etwa doppelt so breit. Die Formel steht bei :mod:`radonlab.analysis.fold`.
 
 Ist das Muster echt? Der Rotationstest
 --------------------------------------
@@ -106,8 +107,21 @@ Periodogramm
 ------------
 
 ``radonlab spectrum`` zeigt, welche Perioden in der Messung stecken und mit welcher Amplitude in
-Bq/m³. Rechnung und Gipfelregel: :mod:`radonlab.analysis.spectrum`. Ein Wochenmuster erzeugt neben
-dem Gipfel bei 7 Tagen oft auch Obertöne bei 3,5 und 2,3 Tagen.
+Bq/m³. Gemeldet werden nur Gipfel über der Rauschgrenze (95 %, rotes Rauschen); Lücken werden in
+der Amplitude berücksichtigt, ihr Anteil steht in der Ausgabe. Rechnung und Gipfelregel:
+:mod:`radonlab.analysis.spectrum`. Ein Wochenmuster erzeugt neben dem Gipfel bei 7 Tagen oft auch
+Obertöne bei 3,5 und 2,3 Tagen; ein breites Wochenend-Hoch erreicht die Grenze oft nicht, dafür
+ist der Rotationstest da.
+
+Im Büro liegen die Gipfel bei 23,9 h, 28,0 h, 12,0 h und 6,0 h. Die Linie bei 28 h passt zu einem
+Seitenband aus Tages- und Wochenmuster (1/23,9 h − 1/168 h ≈ 1/28 h). Auffällig ist,
+dass die Tageslinie bei 23,91 h liegt und bei genau 24,00 h fast nichts ist (0,7 statt 8,7
+Bq/m³). Das Tagesmuster wandert also gegen die Uhr der Zeitachse, um etwa 2,7 h je 4 Wochen.
+radonlab gibt dann bei ``spectrum`` und beim Tagesverlauf einen Hinweis aus. Ein Tagesverlauf über
+die ganze Messung verwischt das Muster (Spanne nur 14 Bq/m³, p = 0,04); je Monat
+(``--group month``) ist es deutlich. Mögliche Ursachen sind ein Neustart oder eine Pause des Geräts
+(die Uhrzeiten älterer Werte sind dann verschoben, siehe :doc:`geraete`) oder ein Rhythmus im
+Raum, der nicht der Uhr folgt.
 
 .. _muster-zerlegung:
 
@@ -116,7 +130,8 @@ Zerlegung
 
 ``radonlab decompose --period 24h`` trennt Trend, periodischen Anteil und Rest. Die Anteile an der
 Streuung zeigen, wie viel ein Tages- oder Wochengang überhaupt ausmacht. Im Büro sind es für den
-Tagesgang 0,3 %, für den Wochengang 6 %. Rechnung: :mod:`radonlab.analysis.decompose`.
+Tagesgang 0,3 %, für den Wochengang 6 %. Der kleine Tagesanteil kommt auch daher, dass das
+Tagesmuster im Büro gegen die Uhr wandert (siehe Periodogramm). Rechnung: :mod:`radonlab.analysis.decompose`.
 
 CSV-Export
 ----------

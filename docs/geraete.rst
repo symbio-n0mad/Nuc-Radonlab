@@ -33,6 +33,7 @@ Andockfenster **Geräte** (links, neben „Messreihen“; Menü **Ansicht** blen
   10 Sekunden).
 * **Geräte suchen**, dann ein Gerät wählen.
 * **Status:** aktueller Wert, Impulse, Mittelwerte, Laufzeit, geschätzter Start, Einstellungen.
+  Ein Mittel, das das Gerät noch nicht hat (Laufzeit unter 24 h bzw. 30 Tagen), steht als „–“.
   Ist ein gemerkter Stand da, erscheint er sofort mit seinem Alter. Ist er älter als eine
   Minute, liest radonlab nach und zeigt darunter nur, was sich geändert hat.
 * **Historie laden:** alle Stundenwerte des Geräts als neue Reihe, mit Zeitanker (siehe unten).
@@ -75,7 +76,10 @@ Kommandozeile
    radonlab device beep
    radonlab device log -o live/ --duration 7d
 
-Ohne Adresse gelten die Befehle für alle gefundenen Geräte. ``--simulate`` (mit ``--devices N``
+Ohne Adresse gelten die Befehle für alle gefundenen Geräte. ``history -o`` nimmt einen Ordner,
+wenn es ihn gibt, wenn die Angabe auf ``/`` endet oder keine Endung hat (``messungen/`` und
+``messungen`` legen den Ordner an); sonst ist es eine Datei wie ``buero.txt``. Bei mehreren
+Geräten muss es ein Ordner sein. ``--simulate`` (mit ``--devices N``
 und ``--speed 600`` für Zeitraffer) nimmt den Simulator:
 
 .. code-block:: bash
@@ -94,15 +98,20 @@ Gerät, und neue kommen dahinter. Wie lange das Gerät aus war, weiß niemand. D
 älteren Werte liegen dann um diese Pause zu spät; radonlab weist darauf hin. Wer genaue Uhrzeiten
 braucht, lädt die Historie, **bevor** das Gerät vom Strom kommt.
 
-Das Laden dauert 0,05 bis 0,1 s je Stundenwert: 5 Monate brauchen 3,5 bis 7 Minuten, ein Jahr 7
-bis 15 Minuten. Details: :mod:`radonlab.device.service`.
+Das Laden dauert 0,05 bis 0,1 s je Stundenwert: 5 Monate (rund 3650 Werte) brauchen 3 bis 6
+Minuten, ein Jahr 7 bis 15 Minuten. Danach liest radonlab den Status noch einmal. Hat während des
+Ladens eine neue Stunde Laufzeit begonnen, kann das Gerät einen Wert angehängt haben; dann steht
+ein Hinweis bei der Reihe, und man lädt die Historie am besten erneut. Details:
+:mod:`radonlab.device.service`.
 
 Die Live-Aufzeichnung
 ---------------------
 
 Das Gerät erneuert seinen Wert alle 10 Minuten. Der Logger fragt alle 2 Minuten kurz den Status
-ab und schreibt jeden neuen 10-Minuten-Wert in eine Zeile. Die kurze Verbindung lässt Platz für
-weitere Geräte. Aus der Datei entstehen zwei Reihen:
+ab und schreibt jeden neuen 10-Minuten-Wert in eine Zeile; in den ersten 10 Minuten nach dem
+Einschalten gibt es noch keinen. Auf der Kommandozeile trennt er nach jeder Abfrage, das lässt
+Platz für weitere Geräte und die Handy-App. In der Oberfläche bleibt die Verbindung offen, solange
+„Geräteverbindung offen halten“ an ist (Voreinstellung). Aus der Datei entstehen zwei Reihen:
 
 ``… live``
    Der Wert, den das Display zeigt: das gleitende Mittel der Impulse der letzten Stunde.
@@ -115,7 +124,9 @@ weitere Geräte. Aus der Datei entstehen zwei Reihen:
 
 Geht eine Abfrage schief, etwa weil das Gerät außer Reichweite ist, versucht der Logger es
 weiter; fehlende Intervalle bleiben Lücken. Eine unterbrochene Aufzeichnung setzt er in derselben
-Datei fort. Startet das Gerät neu, steht ein Hinweis in der Datei. Format und Ablauf:
+Datei fort. Startet das Gerät neu, steht ein Hinweis in der Datei; das Raster der 10-Minuten-Werte
+liegt danach bis zu 5 Minuten versetzt, beim Einlesen bekommt jede Zeile trotzdem ihr eigenes
+Intervall. Format und Ablauf:
 :mod:`radonlab.device.logger`.
 
 Der Simulator
@@ -175,8 +186,12 @@ Gerät, auch ein anderes RD200, kann anders kalibriert sein oder eine andere Fir
    * - Abgebrochener Download
      - alte Nachrichten kommen beim nächsten Mal zuerst
      - Die Nachrichten tragen keine Nummer. radonlab wartet bis zum Ende der Übertragung und
-       verwirft überzählige Nachrichten am Anfang. Andere Programme mit ``radoneye`` bekommen
-       nach einem Abbruch verschobene Werte; ein vollständiger Download räumt das Gerät auf.
+       verwirft überzählige Nachrichten am Anfang. Als Ende gelten 2,5 s Ruhe, wenn radonlab
+       weiß, dass keine (oder wie viele) alte Nachrichten vorn stehen, sonst 10 s; so mischt eine
+       kurze Pause mitten in der Übertragung keine alten Werte hinein. Das kostet beim ersten
+       Download nach dem Start von radonlab bis zu 7,5 s. Andere Programme mit ``radoneye``
+       bekommen nach einem Abbruch verschobene Werte; ein vollständiger Download räumt das Gerät
+       auf.
    * - Neustart
      - Historie bleibt, Einstellungen bleiben
      - Neue Stundenwerte werden angehängt, die Laufzeit beginnt bei null (siehe Zeitanker).
@@ -184,7 +199,11 @@ Gerät, auch ein anderes RD200, kann anders kalibriert sein oder eine andere Fir
    * - Umrechnung der Historie
      - Rohwert r in pCi/L × 100, ⌊0,37 · r⌋ Bq/m³
      - Wie die Handy-App, am Export vom 18.12.2026 geprüft (alle 3762 Werte gleich). Gilt für das
-       Protokoll V1 (:func:`radonlab.device.bluetooth.parse_history_v1`).
+       Protokoll V1 (:func:`radonlab.device.bluetooth.parse_history_v1`). Aktueller Wert, Mittel
+       und Spitze im Status werden genauso gerechnet
+       (:func:`radonlab.device.bluetooth.bq_like_history`), damit Live-Aufzeichnung und Historie
+       übereinstimmen; ``radoneye`` rundet dort und läge bei etwa jedem zweiten Wert 1 Bq/m³
+       höher.
    * - Piepen
      - nur bei Befehlen
      - Verbinden und Status lesen piepen nicht, ebenso das Laden der Historie und die

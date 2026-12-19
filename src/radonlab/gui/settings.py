@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject, QSettings, Signal
 
+from radonlab.core.errors import RadonlabError
 from radonlab.core.series import DEFAULT_TZ
 from radonlab.core.units import BQ_M3, normalize_unit
 
@@ -64,7 +65,7 @@ class Settings(QObject):
     def unit(self) -> str:
         try:
             return normalize_unit(self.get("unit"))
-        except ValueError:
+        except RadonlabError:  # unbekannte Einheit in den gespeicherten Einstellungen
             return BQ_M3
 
     @property

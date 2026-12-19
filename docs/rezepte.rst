@@ -53,8 +53,8 @@ Wann ist es hoch?
    radonlab profile buero.txt --position hour_of_day --group workday
    radonlab heatmap buero.txt -o heatmap.png
 
-Der Wochenverlauf zeigt, ob das Wochenende (wenig Lüften) heraussticht; im Beispiel ja: Mo 152,
-So 169 Bq/m³. Der Tagesverlauf getrennt nach Werktag und Wochenende zeigt den Einfluss der
+Der Wochenverlauf zeigt, ob das Wochenende (wenig Lüften) heraussticht; im Beispiel ja: Mo 150,
+Sa 162, So 169 Bq/m³. Der Tagesverlauf getrennt nach Werktag und Wochenende zeigt den Einfluss der
 Nutzung. Die Heatmap (Tag gegen Stunde) macht einzelne auffällige Tage sichtbar. Ob ein Muster
 echt ist oder Zufall, sagt der Rotationstest in der Legende (siehe :doc:`muster`).
 

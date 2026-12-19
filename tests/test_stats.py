@@ -48,9 +48,10 @@ def test_window_tames_single_spike():
 
 
 def test_slope_position():
+    # Der Sprung liegt an der Grenze nach dem 10. Intervall, also 10 h nach Messbeginn.
     values = np.array([0.0] * 10 + [100.0] * 10)
     summary = summarize(Series("t", values, 3600.0), slope_window_h=1)
-    assert summary.max_rise_at_h == pytest.approx(10.5)
+    assert summary.max_rise_at_h == pytest.approx(10.0)
 
 
 def test_slope_too_short():
@@ -62,7 +63,7 @@ def test_saturated_values_are_lower_bounds():
     marked, _ = mark_saturation(series)
     summary = summarize(marked)
     assert summary.n_saturated == 8
-    assert summary.mean == 150
+    assert summary.mean == pytest.approx((8 * 9999 + 300) / 10)  # gesättigt zählt als Plateau
     assert summary.mean_is_lower_bound and summary.max_is_lower_bound
     assert summary.max == 9999
 

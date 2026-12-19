@@ -39,8 +39,10 @@ Quellstärke ist dann eine **Obergrenze**, weil sie mit wachsendem :math:`C_a` a
 Thoron
 ------
 
-Bleibt eine Quelle mit Thoron (Rn-220) im Gefäß, ist Thoron selbst nach Minuten im Gleichgewicht;
-dieser Anteil steckt im Anfangswert. Sein langlebigstes Folgeprodukt Pb-212 (gut 10 h) wächst
+Bleibt eine Quelle mit Thoron (Rn-220) im Gefäß, ist Thoron selbst nach Minuten im Gleichgewicht.
+Spricht das Gerät auf Thoron an, ist dieser Anteil vom Fensterbeginn an konstant; er steckt darum
+in :math:`C_0` **und** in :math:`C_\infty` und erhöht die berechnete Radonquelle :math:`E/V` um
+:math:`\Lambda` mal diesen Anteil. Sein langlebigstes Folgeprodukt Pb-212 (gut 10 h) wächst
 dagegen mit
 
 .. math::
@@ -71,8 +73,11 @@ probiert darum Raten von 0,001 bis 30 1/h durch, löst jeweils das lineare Probl
 eigentlichen Fit bei der besten. So konvergiert er für ein Gefäß (:math:`\Lambda \approx 0{,}01`
 1/h) ebenso wie für einen Raum (:math:`\Lambda \approx 0{,}5` 1/h).
 
-Gewichtung, Unsicherheiten und Residuentest wie beim Zerfallsfit
-(:mod:`radonlab.physics.decay`).
+Gewichtung, Unsicherheiten (auch die Vergrößerung bei korrelierten Abweichungen und die
+Fensterunsicherheit als Überschuss über das Rauschen der späteren Fenster) und Residuentest wie
+beim Zerfallsfit (:mod:`radonlab.physics.decay`). Für die Fensterunsicherheit zählen nur spätere
+Fenster, die selbst einen Anstieg mit Sättigungsverlauf zeigen (:math:`C_\infty > C_0`, Rate
+mindestens :data:`MIN_RATE`); in ihnen wächst Pb-212 weiter, statt neu zu beginnen.
 
 Prüfungen
 ---------
@@ -109,12 +114,14 @@ from radonlab.physics.decay import (
     MIN_POINTS,
     WINDOW_SHIFTS,
     Check,
+    autocorrelation_factor,
     chi2_check,
     model_sigma,
     pb212_text,
     progeny_check,
     residual_check,
     runs_z,
+    window_excess,
 )
 
 #: Raten für die Startwertsuche in 1/h.
@@ -173,6 +180,9 @@ class BuildupResult:
     model: np.ndarray
     residuals: np.ndarray
     checks: list[Check] = field(default_factory=list)
+    #: Faktor für korrelierte Abweichungen,
+    #: siehe :func:`radonlab.physics.decay.autocorrelation_factor`.
+    sigma_factor: float = 1.0
 
     @property
     def rate_total_sigma(self) -> float:
@@ -218,10 +228,16 @@ class SourceResult:
 
 
 class _Model:
-    def __init__(self, options: BuildupOptions) -> None:
+    def __init__(self, options: BuildupOptions, lead: float = 0.0) -> None:
+        """``lead``: Stunden, die Pb-212 zu Fensterbeginn schon wächst (spätere Fenster)."""
         self.mode = options.thoron
+        self.lead = lead
         self.factor = (options.thoron_fraction / (1 - options.thoron_fraction)
                        if options.thoron == "known" else 0.0)
+
+    def growth(self, dt):
+        """Anteil des Pb-212-Gleichgewichts, gezählt ab dem Beginn des ganzen Fensters."""
+        return 1 - np.exp(-constants.PB212_LAMBDA * (dt + self.lead))
 
     def names(self) -> list[str]:
         return ["c0", "cinf", "rate"] + (["a"] if self.mode == "unknown" else [])
@@ -233,15 +249,14 @@ class _Model:
 
     def __call__(self, dt, *params):
         c0, cinf, rate, thoron = self.unpack(params)
-        return (cinf + (c0 - cinf) * np.exp(-rate * dt)
-                + thoron * (1 - np.exp(-constants.PB212_LAMBDA * dt)))
+        return cinf + (c0 - cinf) * np.exp(-rate * dt) + thoron * self.growth(dt)
 
     def basis(self, dt: np.ndarray, rate: float) -> np.ndarray:
         """Spalten des linearen Problems bei fester Rate: c0, cinf und gegebenenfalls a."""
         decay = np.exp(-rate * dt)
-        columns = [decay, 1 - decay + self.factor * (1 - np.exp(-constants.PB212_LAMBDA * dt))]
+        columns = [decay, 1 - decay + self.factor * self.growth(dt)]
         if self.mode == "unknown":
-            columns.append(1 - np.exp(-constants.PB212_LAMBDA * dt))
+            columns.append(self.growth(dt))
         return np.column_stack(columns)
 
 
@@ -260,8 +275,8 @@ def _start_guess(model: _Model, dt: np.ndarray, y: np.ndarray, sigma: np.ndarray
     return guess
 
 
-def _fit_window(t, y, step_h, options: BuildupOptions):
-    model = _Model(options)
+def _fit_window(t, y, step_h, options: BuildupOptions, lead: float = 0.0):
+    model = _Model(options, lead)
     dt = t - t[0]
     params = _start_guess(model, dt, y, model_sigma(y, step_h, options.sensitivity))
     lower = {"c0": -np.inf, "cinf": 0.0, "rate": 1e-6, "a": 0.0}
@@ -308,6 +323,8 @@ def fit_buildup(series: Series, options: BuildupOptions | None = None) -> Buildu
     options = options or BuildupOptions()
     if options.thoron == "known" and not 0 <= options.thoron_fraction < 1:
         raise RadonlabError("Der Thoron-Anteil muss zwischen 0 und 1 liegen.")
+    if len(series) < MIN_POINTS:
+        raise RadonlabError(f"{series.name}: Zu wenige Werte im Fitfenster.")
     t = series.elapsed_h
     valid = series.valid_mask()
     start, end = _auto_window(series, options)
@@ -333,24 +350,34 @@ def fit_buildup(series: Series, options: BuildupOptions | None = None) -> Buildu
                             "der Anstieg ist praktisch linear. Fenster verlängern oder dort "
                             "beginnen lassen, wo der Anstieg beginnt.")
     names = model.names()
-    errors = dict(zip(names, np.sqrt(np.clip(np.diag(covariance), 0, None)), strict=True))
     dt = t - t[used][0]
     fitted = model(dt[used], *params)
-    residuals = (series.values[used] - fitted) / model_sigma(fitted, series.step_h,
+    residuals = (series.values[used] - fitted) / model_sigma(fitted, series.averaging_h,
                                                              options.sensitivity)
     chi2_red = float((residuals ** 2).sum() / max(used.sum() - len(params), 1))
+    factor = autocorrelation_factor(residuals)
+    covariance = covariance * factor ** 2
+    errors = dict(zip(names, np.sqrt(np.clip(np.diag(covariance), 0, None)), strict=True))
 
+    # Fensterunsicherheit wie beim Zerfall: nur der Überschuss über das Rauschen des kürzeren
+    # Fensters, und nur aus späteren Fenstern, die die Prüfungen des Hauptfits bestehen.
+    rate_index = names.index("rate")
     shifted = []
     for share in WINDOW_SHIFTS:
         later = select(start + share * (end - start), end)
         if later.sum() >= MIN_POINTS:
+            lead = float(t[later][0] - t[used][0])
             try:
-                other, _, other_model = _fit_window(t[later], series.values[later],
-                                                    series.step_h, options)
-                shifted.append(other_model.unpack(other)[2])
+                other, other_covariance, other_model = _fit_window(
+                    t[later], series.values[later], series.step_h, options, lead)
             except (RuntimeError, ValueError):
                 continue
-    window_sigma = max((abs(value - rate) for value in shifted), default=0.0)
+            other_c0, other_cinf, other_rate, _ = other_model.unpack(other)
+            if other_cinf <= other_c0 or other_rate < MIN_RATE:
+                continue
+            other_sigma = math.sqrt(max(float(other_covariance[rate_index, rate_index]), 0.0))
+            shifted.append((other_rate, other_sigma * factor))
+    window_sigma = window_excess(rate, errors["rate"], shifted)
 
     result = BuildupResult(
         name=series.name, start_h=float(t[used][0]), end_h=float(t[used][-1]),
@@ -362,7 +389,7 @@ def fit_buildup(series: Series, options: BuildupOptions | None = None) -> Buildu
         thoron_amplitude=float(thoron), thoron_sigma=float(errors.get("a", 0.0)),
         thoron_mode=options.thoron, chi2_red=chi2_red, n_points=int(used.sum()),
         runs_z=runs_z(residuals), t=t, values=series.values, used=used, model=np.empty(0),
-        residuals=residuals,
+        residuals=residuals, sigma_factor=factor,
     )
     result.model = np.where(t >= result.start_h, result.curve(t), np.nan)
     result.checks = _checks(series, result, options)
@@ -428,7 +455,7 @@ def _thoron_check(series: Series, result: BuildupResult, options: BuildupOptions
 
 
 def _checks(series: Series, result: BuildupResult, options: BuildupOptions) -> list[Check]:
-    checks = [residual_check(result.runs_z)]
+    checks = [residual_check(result.runs_z, result.sigma_factor)]
     chi2 = chi2_check(result.chi2_red)
     if chi2 is not None:
         checks.append(chi2)

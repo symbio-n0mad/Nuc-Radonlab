@@ -15,8 +15,9 @@ import pandas as pd
 from radonlab.analysis.decompose import decompose
 from radonlab.analysis.fold import FoldResult, FoldSpec, fold
 from radonlab.analysis.periods import period_means
-from radonlab.analysis.spectrum import amplitude_spectrum
+from radonlab.analysis.spectrum import Spectrum, amplitude_spectrum
 from radonlab.core.durations import format_hours
+from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import judge_p, tr
 from radonlab.core.series import Series, localize
 from radonlab.core.units import BQ_M3, convert
@@ -60,7 +61,36 @@ def _write_csv(frame: pd.DataFrame, path: Path) -> None:
 
 
 def _value(value: float, unit: str) -> str:
+    # Für andere Größen ist ``unit`` deren eigene Einheit; convert lässt die Werte dann stehen.
     return f"{convert(value, BQ_M3, unit):.1f} {unit}"
+
+
+def _by_unit(items: list, units: list[str]) -> list[tuple[list, str]]:
+    """Fasst Ergebnisse mit gleicher Anzeigeeinheit zu je einem Plot zusammen."""
+    batches: dict[str, list] = {}
+    for item, unit in zip(items, units, strict=True):
+        batches.setdefault(unit, []).append(item)
+    return [(batch, unit) for unit, batch in batches.items()]
+
+
+def _thresholds(args: argparse.Namespace, quantity: str) -> tuple[float, ...]:
+    """Radon-Schwellen nur in Plots von Radon."""
+    return args.thresholds if quantity == "radon" else ()
+
+
+def daily_line_note(series: Series, unit: str, lang: str) -> str | None:
+    """Hinweis, wenn die Tageslinie im Periodogramm deutlich neben 24 h liegt.
+
+    Siehe :mod:`radonlab.analysis.spectrum`. ``unit`` ist die Anzeigeeinheit der Reihe.
+    """
+    try:
+        line = amplitude_spectrum(series).daily_line
+    except RadonlabError:
+        return None
+    if line is None or not line.shifted:
+        return None
+    return tr("daily_shifted", lang, name=series.name, period=line.period_h,
+              amp=_value(line.amplitude, unit), amp24=_value(line.amplitude_24, unit))
 
 
 def _fold_spec(args: argparse.Namespace) -> FoldSpec:
@@ -113,17 +143,28 @@ def run_profile(args: argparse.Namespace, series_list: list[Series]) -> None:
     results = [
         fold(series, spec, args.tz, args.lang, args.permutations) for series in series_list
     ]
-    for result in results:
-        print("\n".join(describe_fold(result, args.unit, args.lang)))
+    units = [series.display_unit(args.unit) for series in series_list]
+    for result, unit in zip(results, units, strict=True):
+        print("\n".join(describe_fold(result, unit, args.lang)))
+    if spec.position == "hour_of_day":
+        for series, unit in zip(series_list, units, strict=True):
+            note = daily_line_note(series, unit, args.lang)
+            if note:
+                print(note)
     if args.csv:
-        _write_csv(pd.concat([_fold_frame(result, args.unit) for result in results]), args.csv)
+        frames = [_fold_frame(result, unit) for result, unit in zip(results, units, strict=True)]
+        _write_csv(pd.concat(frames), args.csv)
 
-    # Mehrere Dateien mit Gruppen: je Datei ein Plot, sonst würde es unübersichtlich.
-    batches = [[result] for result in results] if spec.group != "all" else [results]
-    for batch in batches:
+    # Mehrere Dateien mit Gruppen: je Datei ein Plot, sonst würde es unübersichtlich. Reihen mit
+    # verschiedenen Einheiten (Radon, Temperatur …) bekommen getrennte Plots.
+    if spec.group != "all":
+        batches = [([result], unit) for result, unit in zip(results, units, strict=True)]
+    else:
+        batches = _by_unit(results, units)
+    for batch, unit in batches:
         plot = profile_spec(
-            batch, args.stat, args.band, args.polar, args.clock, args.unit, args.thresholds,
-            args.zero, args.facet, args.lang,
+            batch, args.stat, args.band, args.polar, args.clock, unit,
+            _thresholds(args, batch[0].quantity), args.zero, args.facet, args.lang,
         )
         emit(plot, args, batch[0].name if len(batches) > 1 else None)
 
@@ -131,42 +172,63 @@ def run_profile(args: argparse.Namespace, series_list: list[Series]) -> None:
 def run_means(args: argparse.Namespace, series_list: list[Series]) -> None:
     """Mittelwerte je Tag, Woche, Monat oder Jahr."""
     tables = [period_means(series, args.by, args.tz, args.lang) for series in series_list]
+    units = [series.display_unit(args.unit) for series in series_list]
     rows = []
-    for table in tables:
+    for table, unit in zip(tables, units, strict=True):
         for index, label in enumerate(table.labels):
             print(
-                f"{table.name} · {label}: {_value(table.mean[index], args.unit)}"
+                f"{table.name} · {label}: {_value(table.mean[index], unit)}"
                 f"  ({tr('coverage', args.lang)} {table.coverage[index]:.0%})"
             )
             rows.append({
                 "file": table.name, "period": label,
                 "start": table.start[index].isoformat(), "end": table.end[index].isoformat(),
-                "mean": convert(table.mean[index], BQ_M3, args.unit),
-                "median": convert(table.median[index], BQ_M3, args.unit),
-                "n": table.n[index], "coverage": table.coverage[index], "unit": args.unit,
+                "mean": convert(table.mean[index], BQ_M3, unit),
+                "median": convert(table.median[index], BQ_M3, unit),
+                "n": table.n[index], "coverage": table.coverage[index], "unit": unit,
             })
     if args.csv:
         _write_csv(pd.DataFrame(rows), args.csv)
-    emit(means_spec(tables, args.unit, args.thresholds, args.lang, args.tz), args)
+    batches = _by_unit(tables, units)
+    for batch, unit in batches:
+        spec = means_spec(batch, unit, _thresholds(args, batch[0].quantity), args.lang, args.tz)
+        emit(spec, args, batch[0].name if len(batches) > 1 else None)
 
 
 def run_heatmap(args: argparse.Namespace, series_list: list[Series]) -> None:
     """Je Reihe eine Heatmap Datum gegen Uhrzeit."""
     for series in series_list:
-        emit(heatmap_spec(series, args.unit, args.tz, args.lang), args,
+        emit(heatmap_spec(series, series.display_unit(args.unit), args.tz, args.lang), args,
              series.name if len(series_list) > 1 else None)
 
 
 def run_spectrum(args: argparse.Namespace, series_list: list[Series]) -> None:
-    """Periodogramm mit den stärksten Gipfeln."""
+    """Periodogramm mit den Gipfeln über der Rauschgrenze."""
     spectra = [amplitude_spectrum(series, args.max_period) for series in series_list]
-    for spectrum in spectra:
-        peaks = ", ".join(
-            f"{format_hours(peak.period_h)}: {_value(peak.amplitude, args.unit)}"
-            for peak in spectrum.peaks
-        )
-        print(f"{spectrum.name}: {peaks or '–'}")
-    emit(spectrum_spec(spectra, args.unit, args.lang), args)
+    units = [series.display_unit(args.unit) for series in series_list]
+    for spectrum, unit in zip(spectra, units, strict=True):
+        print("\n".join(describe_spectrum(spectrum, unit, args.lang)))
+    batches = _by_unit(spectra, units)
+    for batch, unit in batches:
+        emit(spectrum_spec(batch, unit, args.lang), args,
+             batch[0].name if len(batches) > 1 else None)
+
+
+def describe_spectrum(spectrum: Spectrum, unit: str, lang: str) -> list[str]:
+    """Textzeilen zu einem Periodogramm: Gipfel, fehlende Werte, Hinweis zur Tageslinie."""
+    peaks = ", ".join(
+        f"{format_hours(peak.period_h)}: {_value(peak.amplitude, unit)}"
+        for peak in spectrum.peaks
+    )
+    lines = [tr("spectrum_line", lang, name=spectrum.name, level=spectrum.confidence,
+                peaks=peaks or "–")]
+    if spectrum.filled_fraction > 0:
+        lines.append(tr("spectrum_gaps", lang, share=spectrum.filled_fraction))
+    line = spectrum.daily_line
+    if line is not None and line.shifted:
+        lines.append(tr("daily_shifted", lang, name=spectrum.name, period=line.period_h,
+                        amp=_value(line.amplitude, unit), amp24=_value(line.amplitude_24, unit)))
+    return lines
 
 
 def run_decompose(args: argparse.Namespace, series_list: list[Series]) -> None:
@@ -176,7 +238,7 @@ def run_decompose(args: argparse.Namespace, series_list: list[Series]) -> None:
         shares = result.variance_shares()
         print(f"{series.name}: " + tr("share_line", args.lang, trend=shares["trend"],
                                       seasonal=shares["seasonal"], rest=shares["rest"]))
-        emit(decomposition_spec(result, args.unit, args.lang), args,
+        emit(decomposition_spec(result, series.display_unit(args.unit), args.lang), args,
              series.name if len(series_list) > 1 else None)
 
 

@@ -48,9 +48,12 @@ def gui_command(windows: bool | None = None) -> list[str]:
 
 
 def _quote_exec(argument: str) -> str:
-    """Quotet ein Argument für die Zeile ``Exec=`` (freedesktop Desktop Entry Spec)."""
+    """Quotet ein Argument für die Zeile ``Exec=`` (freedesktop Desktop Entry Spec).
+
+    Ein ``%`` wird zu ``%%``, sonst gilt es als Feldcode wie ``%F``.
+    """
     escaped = argument.replace("\\", "\\\\").replace('"', '\\"').replace("`", "\\`")
-    return '"' + escaped.replace("$", "\\$") + '"'
+    return '"' + escaped.replace("$", "\\$").replace("%", "%%") + '"'
 
 
 def desktop_entry(command: list[str], icon: Path) -> str:

@@ -59,6 +59,8 @@ def summary_rows(summary: Summary, unit: str, tz: str, lang: str) -> list[tuple[
         unit = summary.unit  # andere Größen behalten ihre Einheit
     exposure = convert(summary.exposure_bq_h_m3, BQ_M3, unit)
     radon_digits = 1 if radon_unit == BQ_M3 else 2
+    bound = set(summary.lower_bounds)
+    at_least = "≥ " if "exposure" in bound else ""
     rows = [
         (tr("start", lang), _time(summary.start, None, tz)),
         (tr("end", lang), _time(summary.end, None, tz)),
@@ -71,15 +73,15 @@ def summary_rows(summary: Summary, unit: str, tz: str, lang: str) -> list[tuple[
         (tr("n_saturated", lang), str(summary.n_saturated)),
         (tr("n_excluded", lang), str(summary.n_excluded)),
         (tr("mean", lang), conc(summary.mean, summary.mean_is_lower_bound)),
-        (tr("median", lang), conc(summary.median)),
+        (tr("median", lang), conc(summary.median, "median" in bound)),
         (tr("std", lang), conc(summary.std)),
-        (tr("geo_mean", lang), conc(summary.geo_mean)),
+        (tr("geo_mean", lang), conc(summary.geo_mean, "geo_mean" in bound)),
         (tr("geo_std", lang), _number(summary.geo_std, 2)),
-        (tr("p5", lang), conc(summary.p5)),
-        (tr("p25", lang), conc(summary.p25)),
-        (tr("p75", lang), conc(summary.p75)),
-        (tr("p95", lang), conc(summary.p95)),
-        (tr("iqr", lang), conc(summary.iqr)),
+        (tr("p5", lang), conc(summary.p5, "p5" in bound)),
+        (tr("p25", lang), conc(summary.p25, "p25" in bound)),
+        (tr("p75", lang), conc(summary.p75, "p75" in bound)),
+        (tr("p95", lang), conc(summary.p95, "p95" in bound)),
+        (tr("iqr", lang), conc(summary.iqr, "iqr" in bound)),
         (tr("min", lang), conc(summary.min)),
         (tr("min_at", lang), _time(summary.min_at, summary.min_at_h, tz)),
         (tr("max", lang), conc(summary.max, summary.max_is_lower_bound)),
@@ -88,12 +90,13 @@ def summary_rows(summary: Summary, unit: str, tz: str, lang: str) -> list[tuple[
         (tr("max_rise_at", lang), _time(summary.max_rise_at, summary.max_rise_at_h, tz)),
         (f"{tr('max_fall', lang)} ({summary.slope_window_h:g} h)", slope(summary.max_fall_per_h)),
         (tr("max_fall_at", lang), _time(summary.max_fall_at, summary.max_fall_at_h, tz)),
-        (tr("exposure", lang), f"{exposure:.0f} {unit}·h" if radon else "–"),
+        (tr("exposure", lang), f"{at_least}{exposure:.0f} {unit}·h" if radon else "–"),
     ]
     for limit, share in summary.above.items():
         label = f"{convert(limit, BQ_M3, radon_unit):.{radon_digits}f} {radon_unit}"
+        share_bound = "≥ " if "above" in bound else ""
         rows.append((f"{tr('above', lang)} {label}",
-                     f"{share:.1%}" if math.isfinite(share) else "–"))
+                     f"{share_bound}{share:.1%}" if math.isfinite(share) else "–"))
     rows += [
         (tr("sigma", lang), conc(summary.counting_sigma_at_mean)),
         (tr("decorrelation", lang), f"{_number(summary.decorrelation_h)} h"),

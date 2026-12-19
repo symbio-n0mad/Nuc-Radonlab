@@ -12,9 +12,13 @@ wird darum ein **schneller, deutlicher Abfall**:
 4. **Beginn** ist der erste Wert, der mehr als die Hälfte des Abfalls unter dem Ausgangsniveau
    liegt. Seine Intervallmitte ergibt die Uhrzeit des Ereignisses.
 5. **Erholung:** Zeit vom Tiefpunkt, bis das gleitende Mittel über 3 Werte wieder 63 % des
-   Abfalls aufgeholt hat. Liegt das Ausgangsniveau beim Sättigungswert des Raums, ist das genau
-   die Zeitkonstante :math:`\tau = 1/(k + \lambda)` des Anstiegs. Kommt vorher das nächste
-   Ereignis oder endet die Reihe, bleibt sie leer.
+   Abfalls aufgeholt hat. Liegt das Ausgangsniveau beim Sättigungswert des Raums, entspricht
+   das ungefähr der Zeitkonstante :math:`\tau = 1/(k + \lambda)` des Anstiegs. Weil der
+   Tiefpunkt ein Stundenmittel ist, das gleitende Mittel nachläuft und die Zeit auf ganze
+   Messschritte fällt, ist der Wert eher eine **Obergrenze** von :math:`\tau`: Bei
+   :math:`\tau = 3{,}3` h und Stundenwerten ergibt er etwa 4 h, nach einer einstündigen
+   Lüftung etwa 5 h. Genauer ist ein Anstiegsfit. Kommt vorher das nächste Ereignis oder endet
+   die Reihe, bleibt sie leer.
 
 Kennzahlen je Ereignis
 ----------------------

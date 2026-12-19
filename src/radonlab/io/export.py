@@ -15,8 +15,12 @@ def series_frame(series: Series, unit: str = BQ_M3, tz: str = DEFAULT_TZ) -> pd.
     """Tabelle einer Messreihe: Zeit (Ortszeit und UTC, falls bekannt), Messdauer, Wert, Flags.
 
     Spalten: ``time_local``, ``time_utc``, ``elapsed_h``, ``value``, ``unit``, ``quantity``,
-    ``saturated``, ``excluded``. Ausgeschlossene Werte bleiben in der Tabelle und sind markiert.
-    radonlab liest solche Dateien wieder ein (:func:`radonlab.io.loader.load_many`).
+    ``saturated``, ``excluded``, ``invalid``, ``stamp``. Ausgeschlossene Werte bleiben in der
+    Tabelle und sind markiert; ``excluded`` ist auch bei ungültigen Werten wahr, ``invalid`` nur bei
+    diesen.
+    ``stamp`` ist die Lage des Zeitstempels (``interval_end``, ``interval_start`` oder ``point``,
+    siehe :class:`~radonlab.core.series.Series`). radonlab liest solche Dateien wieder ein
+    (:func:`radonlab.io.loader.load_many`).
     """
     frame = pd.DataFrame({"elapsed_h": series.elapsed_h, "value": series.values_in(unit)})
     times = series.times
@@ -27,6 +31,8 @@ def series_frame(series: Series, unit: str = BQ_M3, tz: str = DEFAULT_TZ) -> pd.
     frame["quantity"] = series.quantity
     frame["saturated"] = (series.flags & Flag.SATURATED) != 0
     frame["excluded"] = (series.flags & (Flag.EXCLUDED | Flag.INVALID)) != 0
+    frame["invalid"] = (series.flags & Flag.INVALID) != 0
+    frame["stamp"] = series.stamp_at
     frame.loc[~np.isfinite(frame["value"]), "value"] = np.nan
     return frame
 

@@ -134,7 +134,10 @@ class VentilationTab(AnalysisTab):
         self.controls.addWidget(self.diary_button)
         self.controls.addWidget(self.series_button)
         self.controls.addStretch(1)
-        self.mode.currentIndexChanged.connect(self._enable)
+        self.mode.currentIndexChanged.connect(self._mode_changed)
+        #: Ansicht, für die der Text im Wertfeld gilt (Quellstärke oder Luftwechsel).
+        self._value_mode: str | None = None
+        self.value.textEdited.connect(self._value_edited)
         self.last_summary: VentilationSummary | None = None
         self.last_derived: Series | None = None
         #: Liefert ``(SourceResult, art)`` aus dem Reiter „Anstieg“ oder ``None``.
@@ -160,11 +163,29 @@ class VentilationTab(AnalysisTab):
         self.diary_button.setEnabled(self.last_summary is not None)
         self.series_button.setEnabled(self.last_derived is not None)
 
-    def _suggested_value(self, mode: str) -> float | None:
+    def _value_edited(self, *_args) -> None:
+        self._value_mode = self.mode.currentData()
+
+    def _mode_changed(self, *_args) -> None:
+        # Das Wertfeld heißt je nach Ansicht Quellstärke oder Luftwechsel. Ein Wert der anderen
+        # Ansicht darf nicht stehen bleiben, sonst würde etwa Q = 16,5 Bq/(m³·h) als
+        # k = 16,5 1/h gelesen.
+        mode = self.mode.currentData()
+        if mode != "events" and self._value_mode not in (None, mode):
+            self.value.clear()
+            self._value_mode = None
+        self._enable()
+
+    def _suggestion(self) -> SourceResult | None:
         suggestion = self.suggest()
         if suggestion is None or suggestion[1] != "room" or suggestion[0].exchange <= 0:
             return None
-        source = suggestion[0]
+        return suggestion[0]
+
+    def _suggested_value(self, mode: str) -> float | None:
+        source = self._suggestion()
+        if source is None:
+            return None
         return source.source_per_volume if mode == "exchange" else source.exchange
 
     def prepare(self) -> Job:
@@ -191,6 +212,11 @@ class VentilationTab(AnalysisTab):
             if value is None:
                 raise RadonlabError(tr("vent_value_needed", lang))
             self.value.setText(f"{value:.4g}")
+            # Die übernommene Quellstärke gilt nur mit der Außenkonzentration des Anstiegs.
+            source_result = self._suggestion()
+            ambient = source_result.ambient
+            self.ambient.setText(f"{float(convert(ambient, BQ_M3, unit)):.4g}")
+        self._value_mode = mode
         filter_h = _number(self.filter.text()) or DEFAULT_FILTER_H
         source, exchange = (value, None) if mode == "exchange" else (None, value)
         label = tr("title_airchange" if mode == "exchange" else "title_source_series", lang)

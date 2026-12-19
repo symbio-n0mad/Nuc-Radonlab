@@ -31,6 +31,13 @@ denselben Spaltennamen lädt radonlab danach ohne Rückfrage.
    radonlab info sensordata.TXT --interval 1min --start "2025-03-01 00:00"
    radonlab plot logger.csv --profile ~/.local/share/radonlab/radonlab/profiles/Klima.json
 
+Sensorwerte gelten als Momentaufnahmen: Ihr Zeitstempel ist der Zeitpunkt der Messung, nicht der
+Anfang eines Intervalls. Datumsangaben wie ``08/12/2026`` werden für die ganze Spalte einheitlich
+gelesen (Tag vor Monat, außer die Werte zeigen das Gegenteil). Ortszeiten über die Zeitumstellung
+ordnet radonlab nach der Reihenfolge der Zeilen zu; läuft die Uhr des Loggers ohne Sommerzeit, weist
+ein Hinweis auf eine feste Zeitzone im Profil hin. Spaltennamen mit „kPa“ werden mit Faktor 10 in hPa
+umgerechnet, „Pa“ mit 0,01.
+
 Wie die Erkennung arbeitet und wie Dateien mit Zeitspalte aufs Raster kommen:
 :mod:`radonlab.io.table`.
 
@@ -62,7 +69,9 @@ fehlende Größen oder Zeiträume stehen danach als Hinweis da. Auf der Kommando
 ``--dwd Berlin`` die beste passende Station und schreibt die Hinweise dazu.
 
 Woher die Daten kommen, welche Größen es gibt und wie sie zwischengespeichert werden:
-:mod:`radonlab.io.dwd`. Gesendet wird dabei nur die Anfrage an den DWD-Server.
+:mod:`radonlab.io.dwd`. Gesendet wird dabei nur die Anfrage an den DWD-Server. Temperatur, Feuchte
+und Luftdruck sind Werte zur vollen Stunde; Niederschlag (Stundensumme) und Wind (Stundenmittel)
+gelten für die Stunde, die mit dem Zeitstempel endet.
 
 Muss das gepflegt werden?
 ~~~~~~~~~~~~~~~~~~~~~~~~~

@@ -13,10 +13,13 @@ Stand: 2026-11-28. E0 bis E9 sind fertig. Offen sind der Test am echten Gerät (
 - Sie läuft über die Zeitumstellung vom 30.3.2025 hinweg. Darum rechnet das Programm
   intern in UTC. Tagesprofile werden in Ortszeit gebildet, sonst wären die Monate vor
   und nach der Umstellung um eine Stunde versetzt.
-- Der Wochenverlauf ist bereits klar sichtbar: Mo 152, Di 137, Mi 136, Do 143, Fr 145,
-  Sa 160, So 169 Bq/m³. Das Büro reichert also am Wochenende an.
-- Der mittlere Tagesverlauf ist fast flach (143–154 Bq/m³). Die Monate schwanken stark:
-  April 184, Juni 76 Bq/m³.
+- Der Wochenverlauf ist bereits klar sichtbar: Mo 150, Di 137, Mi 136, Do 143, Fr 146,
+  Sa 162, So 169 Bq/m³ (nach Intervallmitte; die erste Fassung 152 … 169 zählte nach Stempel).
+  Das Büro reichert also am Wochenende an.
+- Der mittlere Tagesverlauf ist fast flach (143–157 Bq/m³). Das täuscht (Prüfung 19.12.): Die
+  Tageslinie liegt bei 23,91 h statt 24 h und wandert in 28 Tagen um 2,5 h; über die ganze
+  Messung gemittelt verwischt sie. Je Monat ist sie 3–28 Bq/m³ stark. Die Monate schwanken
+  stark: April 184, Juni 76 Bq/m³.
 - Das Rauschen der Stundenwerte liegt bei etwa 14 Bq/m³ um 100 und 19 Bq/m³ um 200.
   Reine Zählstatistik erklärt etwa 11 bzw. 16 Bq/m³, bei rund 0,5 Impulsen/min pro pCi/L.
   Diese Empfindlichkeit stammt aus meiner Erinnerung an das Datenblatt, passt aber zu
@@ -78,6 +81,7 @@ immer wahr. Falls du mit `-e` Plots erzeugt hast, prüfe die bitte.
   3696, 3591, 3696, 3478, 3696, dann frei.
 - Fit mit freiem Offset: **scheinbare Halbwertszeit 78–80 h** statt 91,8 h, Offset 29–34 Bq/m³.
   Die Fitfehler von ±0,2 h sind zu optimistisch; die Fensterwahl verschiebt um rund ±2 h.
+  (Stand 19.12.: ± 0,32 h stat. mit Korrelationsfaktor 1,24, ± 0,62 h Fenster.)
 - Daraus folgt $\lambda_L \approx 0{,}0013\ \mathrm{h^{-1}}$, also $T_{leck} \approx 520$ h. Etwa 15 %
   des Verlusts gehen über das Leck. Das „hermetische“ Gefäß ist also messbar undicht.
 - Mit Offset 0 kämen 87–270 h heraus, je nach Fitstart. Der Offset muss also in den Fit.
@@ -97,7 +101,8 @@ immer wahr. Falls du mit `-e` Plots erzeugt hast, prüfe die bitte.
   Die Umrechnung der Impulse in Bq/m³ ist eine andere Zahl: 0,58, gemessen am Gerät am
   17./18.12.2026 (Abschnitt 8). Die Werte streuen stärker, als die Zählung allein erklärt.
 - Die Residuen aufeinanderfolgender Stunden sind unkorreliert (0,01). Die Stundenwerte sind also
-  unabhängige Messungen. Das Gerät bildet sie als Stundenmittel über nicht überlappende Stunden;
+  unabhängige Messungen. Korrektur 19.12.: Im automatischen Fenster (181–891 h) ist die
+  Autokorrelation 0,12 (erst ab 300 h etwa 0,04); der Fit vergrößert die Fehler darum um 1,24. Das Gerät bildet sie als Stundenmittel über nicht überlappende Stunden;
   nur der angezeigte 10-Minuten-Wert ist ein gleitendes Mittel. Das vereinfacht die Fit-Statistik.
 
 **example-urlaub-gl.txt** sind die fehlenden Urlaubsdaten (143 Werte). Sie klären zwei Punkte
@@ -107,6 +112,9 @@ der Prüfliste:
   Der Faktor 2,7 ist also in Ordnung.
 - Zwischen Start und Ende liegen 144,5 h, aber nur 143 Werte. Der erste Wert kommt also
   rund 1,5 h nach dem Start. Das Ende ist darum der verlässlichere Zeitanker.
+  Korrektur 19.12.: Am Gerät endet der erste Wert genau 1 h nach dem Start. Das notierte Ende ist
+  die Auslesezeit; die 1,5 h sind 29 min angefangene Stunde plus ein fehlender Wert. radonlab
+  setzt das Ende darum auf Start + volle Stunden (18:15 statt 18:44).
 
 **example_dualbuero.txt** enthält dieselben Werte wie `messwerte_buero.txt`, nur ohne Meas-End.
 
@@ -507,7 +515,7 @@ Stundenachsen haben; umgerechnet wird nur in `nucdb` (`half_life("h")`, `decay_c
 
 **Fass nachgerechnet** (`HWZ-hermetisch-Fass.txt`, automatisches Fenster 181–891 h): scheinbare
 Halbwertszeit 78,94 ± 0,26 (stat.) ± 0,75 (Fenster) h, 86,0 % von Rn-222, Offset 26,3 Bq/m³,
-Leckrate 0,00123 ± 0,00009 1/h (14 % des Verlusts), Halbwertszeit des Lecks 565 h. Alles in den
+Leckrate 0,00123 ± 0,00009 1/h (seit 19.12.: ± 0,32 ± 0,62 h, Leckrate ± 0,00008 1/h) (14 % des Verlusts), Halbwertszeit des Lecks 565 h. Alles in den
 angezeigten Stellen gleich wie vorher; die Rn-222-Änderung (−0,007 h) verschiebt λ_L um rund
 6·10⁻⁷ 1/h.
 
@@ -651,3 +659,33 @@ Diese Angaben sind nicht bekannt, das Programm muss ohne sie auskommen:
   Eingabefeld.
 
 Bekannt: Gefäß 5 L, Volumen pro Experiment einstellbar.
+
+## 10. Programmprüfung (19.12.2026)
+
+Auftrag: die gesamte Programmlogik auf Bugs, Logikfehler und Ungereimtheiten untersuchen, die
+Formeln und die Plausibilität der Ergebnisse prüfen, auch den Code und die PDFs vom Anfang.
+
+Geprüft in sechs Bereichen (Gefäßphysik, Raum und Quellen, Statistik, Daten und Import, Gerät
+und CLI, Oberfläche und Plots), rund 90 Funde, fast alle behoben, mit Regressionstests in
+`tests/test_review_*.py`. Die wichtigsten:
+
+- Fensterunsicherheit von Abkling- und Anstiegsfit war 3- bis 50-fach zu groß (Streuung
+  verschachtelter Teilfenster mitgezählt, ungültige Teilfits verwendet). Jetzt zählt nur der
+  Überschuss; korrelierte Residuen vergrößern den statistischen Fehler. Büro-Anstieg:
+  k = 0,09 ± 0,07 statt ± 0,11, Q = 17 ± 12 statt ± 17.
+- Gemeinsame Lücken verschoben in Korrelation, Differenz, Gebäudemittel und Pumpen alle späteren
+  Zeiten; Korrelations-p-Werte waren viel zu optimistisch (28 % statt 5 % Fehlalarme).
+- Gesättigte Werte fehlten in Median, Perzentilen und Schwellenanteilen (Fass: Median 74 statt
+  123,5, über 300 Bq/m³: 29 % statt ≥ 40 %).
+- Periodogramm meldete Gipfel aus reinem Rauschen; jetzt Test gegen rotes Rauschen (95 %).
+- Weitere: Zeitpunkt der steilsten Steigung 30 min daneben, pCi/L-Beschriftung mit Bq/m³-Zahlen
+  im Streudiagramm, Felder im Abklingtab nach Einheitenwechsel falsch gelesen, Lüften-Tab las eine
+  Quellstärke als Luftwechsel, Logger schrieb eine falsche 0-Zeile, `--to DATUM` schloss den Tag
+  aus, Tabellen ohne Kopf verloren die erste Zeile, TT/MM/JJJJ wurde teils als MM/TT gelesen.
+- PDFs: Nature-Paper Fig. 13 und Gl. (1)–(2) fehlerhaft (V fehlt, λ statt Q/V); BfS-Formeln
+  richtig, nur zwei Verweis- bzw. Begriffsfehler (300 Bq/m³ ist Referenzwert, kein Grenzwert).
+- `plotRDE.py` (nur Referenz, unverändert): neben den bekannten Fehlern Zeitachse nach der
+  Zeitumstellung 1 h daneben, Dezimalwerte abgeschnitten; `"png" or "pdf"` war folgenlos.
+
+Offen: Ursache der 23,91-h-Tageslinie im Büro (Neustart, Pause oder Geräteuhr); Standardsprache
+(Tabelle in Abschnitt 2 sagt Englisch, Code hat Deutsch).

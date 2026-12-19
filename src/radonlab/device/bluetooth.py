@@ -15,7 +15,8 @@ Wie lange was dauert (gemessen am RD200, Firmware V1.2.4, unter Linux mit BlueZ)
   schnell hintereinander, beantwortet es nur einen.
 * Status: ``radoneye`` braucht drei Befehle und schaltet die Benachrichtigung jedes Mal ein und
   aus (zusammen 4 bis 7 s). :func:`status_v1` schickt nur den Befehl 0x10 und merkt sich Firmware
-  und Baureihe, die sich nicht ändern: etwa 2 s, bei offener Verbindung.
+  und Baureihe, die sich nicht ändern: etwa 2 s, bei offener Verbindung. Die Werte in Bq/m³ rechnet
+  es wie die Historie (:func:`bq_like_history`), damit Live-Werte und Stundenwerte zusammenpassen.
 
 Mit ``keep_open`` bleibt die Verbindung nach einem Zugriff offen, und der nächste spart das
 Verbinden. Solange sie offen ist, kommt die Handy-App nicht an das Gerät;
@@ -63,6 +64,16 @@ def parse_history_v1(data: bytes | bytearray, size: int) -> dict:
             "values_pci_l": [value / 100 for value in raw]}
 
 
+def bq_like_history(value_pci_l: float) -> float:
+    r"""Bq/m³ aus pCi/L wie bei der Historie: :math:`\lfloor 0{,}37\,r \rfloor` mit
+    :math:`r = \operatorname{round}(100\,x)`.
+
+    ``radoneye`` rechnet im Status :math:`\operatorname{round}(37\,x)` und läge damit bei etwa der
+    Hälfte der Werte 1 Bq/m³ über dem gleichen Wert in der Historie.
+    """
+    return float(round(value_pci_l * 100) * 37 // 100)
+
+
 def _reason(error: Exception) -> str:
     """Fehlertext; ``TimeoutError`` und andere ohne Text bekommen einen lesbaren Namen."""
     if isinstance(error, TimeoutError):
@@ -84,6 +95,9 @@ SIZE_TIMEOUT_S = 10.0
 STATUS_TIMEOUT_S = 10.0
 #: So lange Ruhe gilt als Ende einer Übertragung (das Gerät sendet alle 0,5 bis 1 s).
 IDLE_S = 2.5
+#: Ruhe als Ende, wenn alte Nachrichten eines abgebrochenen Downloads vorn stehen könnten, als
+#: Vielfaches von ``idle_s`` (siehe :func:`history_v1`).
+SETTLE_FACTOR = 4.0
 
 #: Meldet sich für die Nachrichten der Status-Benachrichtigung an; liefert die Abmeldung.
 Subscribe = Callable[[Callable[[bytes], None]], Awaitable[Callable[[], None]]]
@@ -143,12 +157,27 @@ async def status_v1(client, static: dict[int, bytes], subscribe: Subscribe | Non
         await stop()
     static.update({code: got[code] for code in missing})
     messages = {**static, **got}
-    return dict(parse_status(*(bytearray(messages[code]) for code in
-                               (0x50, 0x51, 0xA4, V1_SERIES, 0xA8, 0xAC, V1_FIRMWARE))))
+    status = dict(parse_status(*(bytearray(messages[code]) for code in
+                                 (0x50, 0x51, 0xA4, V1_SERIES, 0xA8, 0xAC, V1_FIRMWARE))))
+    for name in ("latest", "day_avg", "month_avg", "peak"):
+        status[f"{name}_bq_m3"] = bq_like_history(status[f"{name}_pci_l"])
+    return status
+
+
+def _transfer_done(received: int, expected: int, stale: int | None, quiet: float,
+                   idle_s: float, settle_s: float) -> bool:
+    """Ist die Übertragung zu Ende? Siehe :func:`history_v1`."""
+    if received < expected:
+        return False
+    if stale is not None and received >= stale + expected:
+        return quiet >= idle_s
+    return quiet >= settle_s
 
 
 async def history_v1(client, timeout: float, idle_s: float = IDLE_S,
-                     subscribe: Subscribe | None = None) -> dict:
+                     subscribe: Subscribe | None = None, stale: int | None = None,
+                     settle_s: float | None = None,
+                     on_abort: Callable[[int | None], None] | None = None) -> dict:
     r"""Lädt die Historie über Protokoll V1, doppelt so schnell und robuster als ``radoneye``.
 
     Ablauf wie in ``radoneye``: Befehl E8 liefert die Anzahl :math:`n` der Werte, Befehl E9 die
@@ -160,14 +189,23 @@ async def history_v1(client, timeout: float, idle_s: float = IDLE_S,
       radonlab lässt sie an.
     * Bricht ein Download ab, behält das Gerät die nicht gesendeten Nachrichten und schickt sie
       beim nächsten Mal **vor** der neuen Historie. Die Nachrichten tragen keine Nummer. radonlab
-      wartet darum, bis ``idle_s`` lang nichts mehr kommt, und verwirft überzählige Nachrichten
-      am Anfang.
+      wartet darum, bis lange genug nichts mehr kommt, und verwirft überzählige Nachrichten am
+      Anfang.
+    * Wie lange „lange genug“ ist, hängt davon ab, ob alte Nachrichten vorn stehen könnten. Ist
+      ihre Anzahl ``stale`` bekannt (0 nach einem vollständigen Download, sonst die nicht
+      gesendeten Nachrichten eines abgebrochenen) und sind alle da, reicht ``idle_s``. Sonst
+      wartet radonlab ``settle_s`` (Standard: 4 · ``idle_s``, also 10 s): Eine kurze Pause
+      mitten in der neuen Übertragung würde sonst alte und neue Nachrichten mischen.
 
     Args:
         client: Verbundener ``BleakClient``.
         timeout: Wartezeit auf alle Werte in Sekunden.
         idle_s: So lange Ruhe gilt als Ende der Übertragung.
         subscribe: Anmeldung an eine schon laufende Status-Benachrichtigung.
+        stale: Anzahl alter Nachrichten vorn, falls bekannt; ``None`` für unbekannt.
+        settle_s: Ruhe als Ende, solange alte Nachrichten nicht ausgeschlossen sind.
+        on_abort: Wird bei einem Abbruch nach Befehl E9 mit der Anzahl der Nachrichten
+            aufgerufen, die das Gerät noch schicken wird (``None``: unbekannt).
 
     Raises:
         TimeoutError: Nicht alle Werte kamen rechtzeitig an.
@@ -185,6 +223,8 @@ async def history_v1(client, timeout: float, idle_s: float = IDLE_S,
         messages.append(bytes(message))
         last[0] = loop.time()
 
+    settle_s = SETTLE_FACTOR * idle_s if settle_s is None else settle_s
+    sent, expected = False, 0
     stop = await _listen(client, subscribe, on_status)
     try:
         await client.write_gatt_char(V1_COMMAND, bytearray([V1_HISTORY_SIZE]))
@@ -195,13 +235,19 @@ async def history_v1(client, timeout: float, idle_s: float = IDLE_S,
         await client.start_notify(V1_HISTORY, on_history)
         try:
             await client.write_gatt_char(V1_COMMAND, bytearray([V1_HISTORY_DATA]))
+            sent = True
             deadline = loop.time() + timeout
-            while not (len(messages) >= expected and loop.time() - last[0] >= idle_s):
+            while not _transfer_done(len(messages), expected, stale, loop.time() - last[0],
+                                     idle_s, settle_s):
                 if loop.time() > deadline:
                     raise TimeoutError
                 await asyncio.sleep(min(idle_s / 4, 0.25))
         finally:
             await client.stop_notify(V1_HISTORY)
+    except BaseException:
+        if sent and on_abort is not None:
+            on_abort(None if stale is None else max(stale + expected - len(messages), 0))
+        raise
     finally:
         await stop()
     fresh = messages[len(messages) - expected:]  # alte Nachrichten stehen vorn
@@ -320,12 +366,23 @@ class _Client:
     async def history(self) -> dict:
         if not self._link.v1:
             return dict(await self._call("history"))
+        pending = self.backend._stale
+
+        def aborted(unsent: int | None) -> None:
+            if unsent is None:
+                pending.pop(self.address, None)
+            else:
+                pending[self.address] = unsent
+
         try:
-            return await history_v1(self._link.bleak, self.backend.history_timeout,
-                                    subscribe=self._link.subscribe)
+            history = await history_v1(self._link.bleak, self.backend.history_timeout,
+                                       subscribe=self._link.subscribe,
+                                       stale=pending.get(self.address), on_abort=aborted)
         except Exception as error:
             raise RadonlabError(f"{self.address}: history fehlgeschlagen ({_reason(error)}). "
                                 f"{_HINT}") from None
+        pending[self.address] = 0  # vollständig: keine alten Nachrichten mehr im Gerät
+        return history
 
     async def beep(self) -> None:
         await self._call("beep")
@@ -358,6 +415,8 @@ class BluetoothBackend:
         self._links: dict[str, _Link] = {}
         #: Je Adresse die Nachrichten, die sich nicht ändern (Firmware, Baureihe)
         self._static: dict[str, dict[int, bytes]] = {}
+        #: Je Adresse: so viele alte Historien-Nachrichten schickt das Gerät noch (fehlt: unbekannt)
+        self._stale: dict[str, int] = {}
 
     async def discover(self, timeout: float = 10.0) -> list[DeviceInfo]:
         module = _module()

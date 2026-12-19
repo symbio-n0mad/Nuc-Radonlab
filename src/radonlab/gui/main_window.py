@@ -566,7 +566,11 @@ class MainWindow(QMainWindow):
         dialog = DifferenceDialog(self.workspace, lang, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        first, second = (self.workspace.get(key).series for key in dialog.keys())
+        keys = dialog.keys()
+        if None in keys or keys[0] == keys[1]:
+            QMessageBox.warning(self, tr("difference_title", lang), tr("difference_two", lang))
+            return
+        first, second = (self.workspace.get(key).series for key in keys)
         try:
             self.workspace.add_series(difference(first, second))
         except RadonlabError as error:
@@ -679,11 +683,13 @@ class MainWindow(QMainWindow):
             return widget.spec
         if widget is not self.series_stack:
             return None
-        return self.plot_view.export_spec() if self.workspace.entries() else None
+        return self.plot_view.export_spec()
 
     def export_plot(self) -> None:
         lang = self.settings.language
-        spec = self.current_spec()
+        spec = self._export_spec_or_warn()
+        if spec is False:
+            return
         if spec is None:
             self.statusBar().showMessage(tr("needs_series", lang), 5000)
             return
@@ -693,6 +699,14 @@ class MainWindow(QMainWindow):
         if path:
             mpl.save(spec, path)
             self.statusBar().showMessage(tr("export_done", lang, path=path), 8000)
+
+    def _export_spec_or_warn(self):
+        """Plotbeschreibung für den Export; zu viele Reihen werden gemeldet statt abzustürzen."""
+        try:
+            return self.current_spec()
+        except RadonlabError as error:
+            QMessageBox.warning(self, tr("act_export", self.settings.language), str(error))
+            return False
 
     def open_docs(self) -> None:
         """Öffnet die Dokumentation im Browser; baut sie vorher, falls nötig."""
@@ -863,6 +877,10 @@ class MainWindow(QMainWindow):
 
     def _write_session(self, path: Path) -> bool:
         written = save_session(self.workspace.to_session(self.view_state()), path)
+        # Die automatische Sicherung ist jetzt älter als die Datei; nach einem Absturz soll sie
+        # nicht mehr angeboten werden.
+        if written.resolve() != self.autosave_path.resolve():
+            self.autosave_path.unlink(missing_ok=True)
         self.session_path = written
         self.settings.set("last_dir", str(written.parent))
         self._set_clean()
@@ -933,7 +951,10 @@ class MainWindow(QMainWindow):
                                               tr("note_prompt", lang))
         if accepted and text.strip():
             time = pd.Timestamp(seconds, unit="s", tz="UTC")
-            stored = float(convert(value, self.settings.unit, BQ_M3))
+            # Radon wird in Bq/m³ gespeichert; zeigt das obere Feld eine andere Größe, bleibt der
+            # Wert in deren Einheit.
+            stored = float(convert(value, self.settings.unit, BQ_M3)) \
+                if self.plot_view.main_kind == "radon" else float(value)
             self.workspace.add_annotation(Annotation(time, stored, text.strip()))
 
     def show_note_menu(self, index: int, position) -> None:
@@ -997,7 +1018,9 @@ class MainWindow(QMainWindow):
         for tab in self.analysis_tabs:
             keys = {DecayTab: "tab_decay", BuildupTab: "tab_buildup",
                     VentilationTab: "tab_ventilation"}
-            if type(tab) in keys and tab.spec is not None:
+            # Nur Ergebnisse, die noch zur ausgewählten Reihe passen: Ein verdeckter Reiter
+            # rechnet nicht nach, sein altes Ergebnis kann zu einer geänderten Reihe gehören.
+            if type(tab) in keys and tab.result_is_current():
                 extra.append((tr(keys[type(tab)], self.settings.language), tab.spec,
                               tab.summary.text().splitlines()))
         title = self.session_path.stem if self.session_path else ""

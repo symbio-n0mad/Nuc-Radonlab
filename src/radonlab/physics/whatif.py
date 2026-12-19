@@ -7,7 +7,9 @@ Luftwechsel, der sich im Lauf des Tages ändert:
 * dauerhaft zusätzlicher Luftwechsel :math:`k_+` (etwa gekipptes Fenster, Lüftungsanlage),
 * Stoßlüften: :math:`n` mal am Tag für :math:`t_L` Minuten mit dem Luftwechsel :math:`k_L`.
   Ohne feste Uhrzeiten verteilen sich die Lüftungen gleichmäßig zwischen erster und letzter
-  Uhrzeit.
+  Uhrzeit; liegt die letzte vor der ersten (etwa 22 bis 6 Uhr), gilt der Zeitraum über
+  Mitternacht. Überlappen sich Lüftungen, ist das Fenster in dieser Zeit einfach offen: Der
+  Luftwechsel :math:`k_L` zählt dann nur einmal.
 
 Rechnung
 --------
@@ -25,14 +27,18 @@ Ein ganzer Tag ist damit eine lineare Abbildung :math:`C_\text{Ende} = \alpha C_
 ihm wird der Tagesverlauf berechnet. Das Tagesmittel ist der exakte Mittelwert der Lösung, nicht
 nur der Minutenwerte.
 
-Zum Vergleich: ohne Lüften wäre :math:`C = (Q + k_0 C_a)/(k_0 + \lambda)`.
+Zum Vergleich: ohne Lüften wäre :math:`C = (Q + k_0 C_a)/(k_0 + \lambda)`. Dieser Vergleichswert
+gilt für geschlossene Fenster, also auch ohne :math:`k_+`; ist :math:`k_+` gesetzt, sagt die
+Beschriftung der Szenarien das dazu.
 
 Grenzen
 -------
 
 * Der Raum gilt als gut durchmischt; nach dem Lüften gleicht sich die Luft sofort aus.
-* :math:`k_L` hängt stark von Fenstergröße, Wind und Temperaturdifferenz ab. Stoßlüften mit weit
-  offenem Fenster liegt grob bei 5 bis 40 1/h, ein gekipptes Fenster bei 0,3 bis 1,5 1/h.
+* :math:`k_L` hängt stark von Fenstergröße, Wind und Temperaturdifferenz ab. Der BfS-Bericht
+  (Tabelle 3) nennt als Durchschnitt für Stoßlüften 9 bis 15 1/h, mit Querlüftung über 20 1/h,
+  für ein gekipptes Fenster 0,8 bis 2,5 1/h, mit Querlüftung 2 bis 4 1/h, und für dichte
+  Fenster und Türen 0,1 bis 0,3 1/h.
 * Die Stundenwerte des Geräts zeigen eine kurze Lüftung nur flach; darum zeigt der Rechner
   zusätzlich die Stundenmittel.
 """
@@ -83,8 +89,10 @@ class Scenario:
         if self.per_day <= 0:
             return []
         if self.per_day == 1:
-            return [self.first_hour]
-        return list(np.linspace(self.first_hour, self.last_hour, self.per_day))
+            return [self.first_hour % 24]
+        last = self.last_hour + 24 if self.last_hour < self.first_hour else self.last_hour
+        return sorted(float(hour) % 24
+                      for hour in np.linspace(self.first_hour, last, self.per_day))
 
 
 @dataclass
@@ -113,11 +121,13 @@ def steady_state(source: float, exchange: float, ambient: float = 0.0) -> float:
 
 def _exchange_profile(scenario: Scenario) -> np.ndarray:
     k = np.full(MINUTES, scenario.base_exchange + scenario.extra_exchange, dtype=float)
-    length = int(round(scenario.vent_minutes))
+    length = min(int(round(scenario.vent_minutes)), MINUTES)
+    # Minuten mit offenem Fenster; überlappende Lüftungen zählen nicht doppelt.
+    airing = np.zeros(MINUTES, dtype=bool)
     for hour in scenario.vent_times():
         first = int(round(hour * 60))
-        indices = np.arange(first, first + length) % MINUTES
-        k[indices] += scenario.vent_exchange
+        airing[np.arange(first, first + length) % MINUTES] = True
+    k[airing] += scenario.vent_exchange
     return k
 
 

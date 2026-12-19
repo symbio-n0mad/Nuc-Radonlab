@@ -54,6 +54,14 @@ async def _devices(backend: Backend, wanted: list[str], timeout: float) -> dict[
     return found
 
 
+def _is_folder(output: str | None) -> bool:
+    """Ist ``-o`` der Historie ein Ordner? Ja: vorhanden, mit / am Ende oder ohne Endung."""
+    if output is None:
+        return True
+    path = Path(output)
+    return path.is_dir() or output.endswith(("/", "\\")) or not path.suffix
+
+
 def log_name(label: str, when: pd.Timestamp, tz: str = DEFAULT_TZ) -> str:
     """Dateiname einer Aufzeichnung, etwa ``live_SN0489_2025-03-04.csv``.
 
@@ -71,6 +79,9 @@ async def _run(args: argparse.Namespace) -> None:
         return
     devices = await _devices(backend, args.addresses, args.timeout)
     addresses = list(devices)
+    if action == "history" and len(addresses) > 1 and not _is_folder(args.output):
+        raise RadonlabError(f"-o {args.output}: Bei mehreren Geräten muss das Ziel ein Ordner "
+                            "sein.")
     if action == "log":
         await _log(args, backend, devices)
         return
@@ -81,8 +92,8 @@ async def _run(args: argparse.Namespace) -> None:
             print("\n".join("  " + line for line in format_status(status, args.tz)))
         elif action == "history":
             series, _ = await read_history(backend, address)
-            target = args.output or Path(".")
-            if target.is_dir() or len(addresses) > 1:
+            target = Path(args.output or ".")
+            if _is_folder(args.output):
                 target.mkdir(parents=True, exist_ok=True)
                 serial = str(series.metadata.get("serial", ""))[-4:]
                 target = target / f"SN{serial}_{series.end_time.tz_convert(args.tz):%Y-%m-%d}.txt"
@@ -158,8 +169,9 @@ def add_command(commands) -> None:
                                                          metavar="ADRESSE")
     history = actions.add_parser("history", help="Historie lesen und als FTLAB-Datei speichern")
     history.add_argument("addresses", nargs="*", metavar="ADRESSE")
-    history.add_argument("-o", "--output", type=Path,
-                         help="Datei oder Ordner (Standard: aktueller Ordner)")
+    history.add_argument("-o", "--output",
+                         help="Datei (mit Endung, etwa .txt) oder Ordner (vorhanden, mit / am "
+                              "Ende oder ohne Endung; Standard: aktueller Ordner)")
     unit = actions.add_parser("unit", help="Anzeigeeinheit setzen")
     unit.add_argument("unit_value", choices=["bq/m3", "pci/l"])
     unit.add_argument("addresses", nargs="*", metavar="ADRESSE")

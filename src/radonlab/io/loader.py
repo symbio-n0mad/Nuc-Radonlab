@@ -71,16 +71,25 @@ def _parse_export(text: str, name: str) -> Series:
         values = convert(values, unit, BQ_M3)
         unit = BQ_M3
     elapsed = frame["elapsed_h"].to_numpy(dtype=float)
-    step_h = float(np.median(np.diff(elapsed))) if elapsed.size > 1 else 1.0
+    if elapsed.size > 1:
+        step_h = float(np.median(np.diff(elapsed)))
+    else:  # Ein einzelner Wert: Bei Stempel am Intervallende ist elapsed_h der Abstand.
+        step_h = float(elapsed[0]) if elapsed.size and elapsed[0] > 0 else 1.0
     flags = np.zeros(values.size, dtype=np.uint8)
     if "saturated" in frame:
         flags[frame["saturated"].astype(bool).to_numpy()] |= np.uint8(Flag.SATURATED)
+    invalid = frame["invalid"].astype(bool).to_numpy() if "invalid" in frame else \
+        np.zeros(values.size, dtype=bool)
+    flags[invalid] |= np.uint8(Flag.INVALID)
     if "excluded" in frame:
-        flags[frame["excluded"].astype(bool).to_numpy()] |= np.uint8(Flag.EXCLUDED)
-    anchor, stamp_at = None, "interval_end"
+        flags[frame["excluded"].astype(bool).to_numpy() & ~invalid] |= np.uint8(Flag.EXCLUDED)
+    stamp_at = "interval_end" if elapsed.size and elapsed[0] > 0 else "interval_start"
+    if "stamp" in frame and str(frame["stamp"].iloc[0]) in ("interval_end", "interval_start",
+                                                            "point"):
+        stamp_at = str(frame["stamp"].iloc[0])
+    anchor = None
     if "time_utc" in frame:
         first = pd.Timestamp(frame["time_utc"].iloc[0], tz="UTC")
-        stamp_at = "interval_end" if elapsed[0] > 0 else "interval_start"
         start = first - pd.Timedelta(hours=elapsed[0])
         anchor = TimeAnchor("start", start)
     return Series(name, values, step_h * 3600, quantity=kind, unit=unit, anchor=anchor,

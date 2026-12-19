@@ -1,12 +1,15 @@
 """Kennzahlen einer Messreihe. Die Formeln stehen in der Doku unter „Kennzahlen“.
 
-Sättigung: Gesättigte Werte gehen nicht in Mittelwert und Perzentile ein. Ihre wahre Höhe ist
-unbekannt, deshalb sind ``max`` und ``mean`` dann nur Untergrenzen; das zeigen
-``max_is_lower_bound`` und ``mean_is_lower_bound`` an.
+Sättigung: Bei Radon zählen gesättigte Werte als „mindestens so hoch wie das Plateau“. Sie gehen
+mit der Plateauhöhe in Mittelwert, geometrisches Mittel, Perzentile, Zeitanteile über den Schwellen
+und Exposition ein. Diese Zahlen sind dann Untergrenzen; das zeigen ``mean_is_lower_bound``,
+``max_is_lower_bound`` und ``lower_bounds`` an. Perzentile unterhalb der gesättigten Werte
+bleiben exakt. Standardabweichung und GSD stammen nur aus den ungesättigten Werten.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass
 
 import numpy as np
@@ -87,6 +90,9 @@ class Summary:
     weekly_p: float | None = None
     quantity: str = "radon"
     unit: str = "Bq/m³"
+    #: Namen weiterer Kennzahlen, die wegen Sättigung nur Untergrenzen sind, etwa ``"median"``,
+    #: ``"p95"``, ``"iqr"``, ``"geo_mean"``, ``"exposure"`` oder ``"above"`` (alle Zeitanteile).
+    lower_bounds: tuple[str, ...] = ()
 
     def to_dict(self) -> dict:
         """Wörterbuch für die JSON-Ausgabe; Zeitpunkte als ISO-Text."""
@@ -97,6 +103,7 @@ class Summary:
             elif isinstance(value, float) and not np.isfinite(value):
                 data[key] = None
         data["above"] = {str(limit): share for limit, share in self.above.items()}
+        data["lower_bounds"] = list(self.lower_bounds)
         return data
 
 
@@ -188,8 +195,11 @@ def _count_runs(mask: np.ndarray) -> int:
 
 
 def _time_of_week_ratios(series: Series, tz: str) -> tuple[float | None, float | None]:
-    """Berechnet Nacht/Tag- und Wochenende/Werktag-Verhältnis in Ortszeit."""
-    times = series.local_times(tz)
+    """Berechnet Nacht/Tag- und Wochenende/Werktag-Verhältnis in Ortszeit.
+
+    Maßgeblich ist wie bei der Faltung die Mitte des Messintervalls.
+    """
+    times = series.local_mid_times(tz)
     if times is None:
         return None, None
     valid = series.valid_mask()
@@ -263,25 +273,43 @@ def summarize(
     upper = np.flatnonzero(np.isfinite(series.values) & ~excluded & ~invalid)
     high_index = int(upper[np.argmax(series.values[upper])])
 
-    positive = data[data > 0]
+    radon = series.quantity == "radon"
+    # Radon: gesättigte Werte zählen mit ihrer Plateauhöhe als Untergrenze (Messbereich oben).
+    level_data = series.values[upper] if radon else data
+    level_saturated = saturated[upper] if radon else np.zeros(data.size, dtype=bool)
+    censored = bool(level_saturated.any())
+    positive = level_data[level_data > 0]
     logs = np.log(positive)
-    p5, p25, median, p75, p95 = np.percentile(data, [5, 25, 50, 75, 95])
-    mean = float(data.mean())
+    valid_logs = np.log(data[data > 0])
+    shares = (5, 25, 50, 75, 95)
+    p5, p25, median, p75, p95 = np.percentile(level_data, shares)
+    bounds = []
+    if censored:
+        ordered = np.sort(level_data)
+        first_saturated = int(np.searchsorted(ordered, level_data[level_saturated].min()))
+        for name, share in zip(("p5", "p25", "median", "p75", "p95"), shares, strict=True):
+            if math.ceil(share / 100 * (ordered.size - 1)) >= first_saturated:
+                bounds.append(name)
+        if "p75" in bounds:
+            bounds.append("iqr")
+        bounds += ["geo_mean", "exposure", "above"]
+    mean = float(level_data.mean())
     night_day, weekend_weekday = _time_of_week_ratios(series, tz)
     rise, fall = steepest_slopes(series, slope_window_h)
     elapsed = series.elapsed_h
 
     def slope_time(result):
+        # Die Steigung gilt an der Grenze zwischen Intervall i und i + 1, also am Ende von
+        # Intervall i: (i + 1) Δt nach Messbeginn, unabhängig von der Lage der Stempel.
         if result is None:
             return None, None
-        index = result[1]
-        at_h = float(elapsed[index]) + series.step_h / 2
-        when = _at(series, index)
-        return (None if when is None else when + pd.Timedelta(hours=series.step_h / 2)), at_h
+        boundary_h = (result[1] + 1) * series.step_h
+        start = series.start_time
+        when = None if start is None else start + pd.Timedelta(hours=boundary_h)
+        return when, float(boundary_h)
 
     rise_at, rise_at_h = slope_time(rise)
     fall_at, fall_at_h = slope_time(fall)
-    radon = series.quantity == "radon"
     annual = annual_mean_estimate(series, tz) if radon else None
     daily_span, daily_p = pattern_strength(series, "hour_of_day", tz, min_days=2)
     weekly_span, weekly_p = pattern_strength(series, "day_of_week", tz, min_days=14)
@@ -299,11 +327,11 @@ def summarize(
         start=series.start_time,
         end=series.end_time,
         mean=mean,
-        mean_is_lower_bound=n_saturated > 0,
+        mean_is_lower_bound=censored,
         median=float(median),
         std=float(data.std(ddof=1)) if data.size > 1 else 0.0,
         geo_mean=float(np.exp(logs.mean())) if logs.size else float("nan"),
-        geo_std=float(np.exp(logs.std(ddof=1))) if logs.size > 1 else float("nan"),
+        geo_std=float(np.exp(valid_logs.std(ddof=1))) if valid_logs.size > 1 else float("nan"),
         p5=float(p5),
         p25=float(p25),
         p75=float(p75),
@@ -323,10 +351,10 @@ def summarize(
         max_fall_per_h=fall[0] if fall else None,
         max_fall_at=fall_at,
         max_fall_at_h=fall_at_h,
-        exposure_bq_h_m3=float(data.sum() * series.step_h) if radon else float("nan"),
-        above={limit: float((data > limit).mean()) if radon else float("nan")
+        exposure_bq_h_m3=float(level_data.sum() * series.step_h) if radon else float("nan"),
+        above={limit: float((level_data > limit).mean()) if radon else float("nan")
                for limit in thresholds},
-        counting_sigma_at_mean=(float(counting_sigma(mean, series.step_h, sensitivity))
+        counting_sigma_at_mean=(float(counting_sigma(mean, series.averaging_h, sensitivity))
                                 if radon else float("nan")),
         decorrelation_h=decorrelation_time_h(
             np.where(valid, series.values, np.nan), series.step_h
@@ -341,4 +369,5 @@ def summarize(
         weekly_p=weekly_p,
         quantity=series.quantity,
         unit=series.unit,
+        lower_bounds=tuple(bounds),
     )

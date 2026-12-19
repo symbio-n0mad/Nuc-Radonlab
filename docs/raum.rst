@@ -52,7 +52,7 @@ gesamte Quelle :math:`E = Q V` in Bq/h dazu. Fit, Unsicherheiten und Prüfungen 
 :mod:`radonlab.physics.buildup`.
 
 Beispiel ``messwerte_buero.txt``, Anstieg nach einer Lüftung (1350 h bis 1380 h): τ = 10 h,
-Luftwechsel 0,09 ± 0,11 1/h, Quellstärke 17 ± 17 Bq/(m³·h). Ein einzelner Anstieg in einem
+Luftwechsel 0,09 ± 0,07 1/h, Quellstärke 17 ± 12 Bq/(m³·h). Ein einzelner Anstieg in einem
 genutzten Büro ist also sehr unsicher. Mehrere Anstiege, etwa an Wochenenden, oder ein Anstieg
 über eine ganze Nacht geben bessere Werte.
 
@@ -89,8 +89,11 @@ Bei bekannter Quellstärke lässt sich die Massenbilanz nach :math:`k` auflösen
 
    k(t) = \frac{dC/dt - Q + \lambda C}{C_a - C}
 
-Reiter **Lüften**, Ansicht „Luftwechsel (Formel 3)“. Die Quellstärke wird aus dem Reiter
-**Anstieg** übernommen, wenn dort zuletzt ein Raum ausgewertet wurde. Kommandozeile:
+Reiter **Lüften**, Ansicht „Luftwechsel (Formel 3)“. Die Quellstärke wird zusammen mit der dort
+angegebenen Außenkonzentration aus dem Reiter **Anstieg** übernommen, wenn dort zuletzt ein Raum
+ausgewertet wurde; ebenso Quellstärke, Luftwechsel und Außenkonzentration im Lüftungsrechner.
+Beim Wechsel der Ansicht wird das Wertfeld geleert, weil es je nach Ansicht eine Quellstärke oder
+einen Luftwechsel enthält. Kommandozeile:
 
 .. code-block:: bash
 

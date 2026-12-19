@@ -17,7 +17,7 @@ from radonlab.analysis.saturation import mark_saturation
 from radonlab.analysis.stats import Summary
 from radonlab.core.errors import EmptyMeasurementError, RadonlabError
 from radonlab.core.series import DEFAULT_TZ, Flag, Series, TimeAnchor, epoch_seconds
-from radonlab.io.loader import load
+from radonlab.io.loader import load_many
 from radonlab.io.session import (
     Annotation,
     Event,
@@ -146,8 +146,7 @@ class Workspace(QObject):
         added, messages = [], []
         for path in paths:
             try:
-                series = load(Path(path), tz)
-                series, _ = mark_saturation(series)
+                loaded = [mark_saturation(series)[0] for series in load_many(Path(path), tz)]
             except EmptyMeasurementError as error:
                 event = event_from_empty_file(error, Path(path).stem)
                 if event is None:
@@ -160,7 +159,7 @@ class Workspace(QObject):
             except RadonlabError as error:
                 messages.append(str(error))
                 continue
-            added.append(self.add_series(series))
+            added.extend(self.add_series(series) for series in loaded)
         return added, messages
 
     def remove(self, key: int) -> None:

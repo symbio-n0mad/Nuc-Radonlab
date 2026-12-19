@@ -150,6 +150,9 @@ def fit_calibration(points: list[CalibrationPoint], through_origin: bool = False
     x = np.array([point.x_mm for point in points])
     y = np.array([point.lambda_leak for point in points])
     w = 1 / np.array([point.sigma for point in points]) ** 2
+    if through_origin and not np.any(x != 0):
+        raise RadonlabError("Für eine Gerade durch den Ursprung wird mindestens ein Versuch mit "
+                            "Loch gebraucht (Kennzahl größer null).")
     if through_origin:
         slope = float((w * x * y).sum() / (w * x * x).sum())
         covariance = np.array([[1 / float((w * x * x).sum()), 0.0], [0.0, 0.0]])

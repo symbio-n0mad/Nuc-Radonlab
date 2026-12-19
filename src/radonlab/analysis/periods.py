@@ -7,6 +7,8 @@ Montag bis Sonntag. Die Abdeckung ist der Anteil gültiger Werte an den möglich
 
    \text{Abdeckung} = \frac{n_\text{gültig}}{T_\text{Zeitraum} / \Delta t}
 
+mit :math:`T_\text{Zeitraum}` in echten Stunden: Der Tag der Zeitumstellung hat 23 bzw. 25 Stunden.
+
 Angebrochene Zeiträume am Anfang und Ende einer Messung haben daher eine kleine Abdeckung. Ihr
 Mittelwert ist weniger aussagekräftig und wird im Plot blass gezeichnet.
 """
@@ -97,11 +99,14 @@ def period_means(
     periods = [pd.Period(ordinal=int(key), freq=code) for key in table.index]
     starts = pd.DatetimeIndex([period.start_time for period in periods])
     ends = pd.DatetimeIndex([(period + 1).start_time for period in periods])
-    possible = ((ends - starts) / pd.Timedelta(hours=1)).to_numpy() / series.step_h
     count = table["count"].to_numpy()
 
     def localize(index: pd.DatetimeIndex) -> pd.DatetimeIndex:
         return index.tz_localize(tz, ambiguous=True, nonexistent="shift_forward")
+
+    # Echte Stunden je Zeitraum: Der Tag der Umstellung hat 23 oder 25 Stunden.
+    possible = ((localize(ends) - localize(starts)) / pd.Timedelta(hours=1)).to_numpy()
+    possible = possible / series.step_h
 
     return PeriodMeans(
         name=series.name,

@@ -191,10 +191,19 @@ class DifferenceDialog(QDialog):
                                    | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
+        # A − A ergäbe nur Nullen, ohne Reihe gäbe es gar nichts: OK erst bei zwei verschiedenen.
+        self.ok_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        for combo in (self.first, self.second):
+            combo.currentIndexChanged.connect(self._enable_ok)
+        self._enable_ok()
         layout = QVBoxLayout(self)
         layout.addWidget(hint)
         layout.addLayout(form)
         layout.addWidget(buttons)
+
+    def _enable_ok(self, *_args) -> None:
+        first, second = self.keys()
+        self.ok_button.setEnabled(None not in (first, second) and first != second)
 
     def keys(self) -> tuple[int, int]:
         return self.first.currentData(), self.second.currentData()

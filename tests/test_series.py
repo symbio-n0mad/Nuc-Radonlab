@@ -54,8 +54,9 @@ def test_valid_mask_ignores_flagged_and_nan():
 def test_crop_keeps_time_of_values():
     series = make(n=10)
     cropped = series.crop(localize("2025-01-01 03:00"), localize("2025-01-01 05:00"))
-    assert cropped.values.tolist() == [2.0, 3.0, 4.0]
-    assert cropped.times[0] == localize("2025-01-01 03:00")
+    # Es zählt die Intervallmitte: Der Wert mit Stempel 03:00 gehört zu 02:00–03:00.
+    assert cropped.values.tolist() == [3.0, 4.0]
+    assert cropped.times[0] == localize("2025-01-01 04:00")
 
 
 def test_crop_needs_anchor_and_values():

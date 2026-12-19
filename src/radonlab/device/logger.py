@@ -12,7 +12,8 @@ Ablauf
    Verbindungen offen (``keep_open``, in der Oberfläche die Voreinstellung), bleibt sie bestehen.
 2. Die Laufzeit :math:`u` bestimmt das Intervall :math:`\lfloor u/10 \rfloor`. Ist es neu, wird
    eine Zeile geschrieben. Ihr Zeitpunkt ist das Ende des letzten abgeschlossenen Intervalls,
-   :math:`t_\text{lesen} - (u \bmod 10)` min.
+   :math:`t_\text{lesen} - (u \bmod 10)` min. In den ersten 10 Minuten nach dem Einschalten ist
+   noch kein Intervall abgeschlossen; dann entsteht keine Zeile.
 3. Fehler (Gerät außer Reichweite, App verbunden) werden gemeldet; der Logger versucht es beim
    nächsten Mal wieder. Geht ein Intervall verloren, bleibt es in der Reihe eine Lücke.
 4. Wird die Laufzeit kleiner, wurde das Gerät neu gestartet. Das steht als Kommentar in der
@@ -158,8 +159,9 @@ class LiveLogger:
         elif self._last_uptime is not None and record.uptime_min < self._last_uptime:
             lines += f"# Neustart des Geräts erkannt vor {record.time.isoformat()}\n"
             self._last_slot = None
-        if slot == self._last_slot or (self._last_time is not None
-                                       and record.time <= self._last_time):
+        if (record.uptime_min < SLOT_S / 60  # noch kein Intervall abgeschlossen
+                or slot == self._last_slot
+                or (self._last_time is not None and record.time <= self._last_time)):
             if lines:
                 self._write(lines)
             self._last_uptime = record.uptime_min
@@ -205,6 +207,10 @@ def read_live_log(text: str, name: str,
                   calibration: float = COUNTS_CPM_PER_PCI_L) -> list[Series]:
     """Liest eine Aufzeichnung als Gerätewert und Konzentration aus Impulsen (10 min).
 
+    Jede Zeile kommt in das nächstgelegene 10-Minuten-Intervall seit der ersten Zeile, nie zwei
+    Zeilen in dasselbe. Nach einem Neustart des Geräts liegen die Werte darum bis zu 5 min neben
+    ihrer wahren Zeit, gehen aber nicht verloren.
+
     Raises:
         FormatError: Keine Aufzeichnung oder keine Zeilen.
     """
@@ -212,7 +218,12 @@ def read_live_log(text: str, name: str,
     if frame.empty:
         raise FormatError(f"{name}: Die Aufzeichnung enthält noch keine Werte.")
     first = frame["time_utc"].iloc[0]
-    slots = np.rint((frame["time_utc"] - first).dt.total_seconds() / SLOT_S).astype(int)
+    elapsed = (frame["time_utc"] - first).dt.total_seconds().to_numpy() / SLOT_S
+    nearest = np.floor(elapsed + 0.5).astype(int)
+    # Nach einem Neustart liegt das Raster der Laufzeit versetzt, bis zu 5 min neben dem alten.
+    # Jede Zeile bekommt darum ein eigenes Intervall, mindestens eins nach dem der vorigen.
+    order = np.arange(nearest.size)
+    slots = np.maximum.accumulate(nearest - order) + order
     size = int(slots.max()) + 1
     device = np.full(size, np.nan)
     counts = np.full(size, np.nan)
@@ -227,7 +238,9 @@ def read_live_log(text: str, name: str,
     name = name.removeprefix("live_") or name
     from_counts = counts * 37 / (calibration * SLOT_S / 60)
     return [
-        Series(f"{name} live", device, SLOT_S, anchor=anchor, metadata=dict(metadata)),
+        # Der Gerätewert ist ein gleitendes Stundenmittel (alle 10 min neu), kein 10-min-Wert.
+        Series(f"{name} live", device, SLOT_S, anchor=anchor,
+               metadata={**metadata, "averaging_s": 3600}),
         Series(f"{name} Impulse", from_counts, SLOT_S, anchor=anchor,
                metadata={**metadata, "from_counts": True}),
     ]

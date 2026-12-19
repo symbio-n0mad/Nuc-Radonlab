@@ -264,7 +264,10 @@ def describe_whatif(results: list[tuple[str, WhatIfResult]], unit: str, lang: st
 
     lines = []
     if results:
-        lines.append(tr("whatif_without_line", lang, c=conc(results[0][1].without), unit=unit))
+        # Mit dauerhaft zusätzlichem Luftwechsel gilt der Vergleichswert für geschlossene Fenster.
+        key = ("whatif_without_closed_line" if results[0][1].scenario.extra_exchange > 0
+               else "whatif_without_line")
+        lines.append(tr(key, lang, c=conc(results[0][1].without), unit=unit))
     for label, result in results:
         lines.append(tr("whatif_line", lang, label=label, mean=conc(result.mean),
                         red=max(result.reduction, 0.0), low=conc(result.minimum),
@@ -279,11 +282,15 @@ def describe_whatif(results: list[tuple[str, WhatIfResult]], unit: str, lang: st
 def whatif_scenarios(base: Scenario, counts: list[int], lang: str) -> list[tuple[str,
                                                                              WhatIfResult]]:
     """Ein Szenario je Anzahl Lüftungen; bei festen Uhrzeiten nur dieses."""
+    def label(count: int) -> str:
+        if base.extra_exchange > 0:
+            return tr("whatif_label_extra", lang, n=count, k=base.extra_exchange)
+        return tr("whatif_label", lang, n=count)
+
     if base.hours is not None:
-        label = tr("whatif_label", lang, n=len(base.hours))
-        return [(label, simulate(base))]
-    return [(tr("whatif_label", lang, n=count),
-             simulate(Scenario(**{**base.__dict__, "per_day": count}))) for count in counts]
+        return [(label(len(base.hours)), simulate(base))]
+    return [(label(count), simulate(Scenario(**{**base.__dict__, "per_day": count})))
+            for count in counts]
 
 
 def run_whatif(args: argparse.Namespace) -> None:

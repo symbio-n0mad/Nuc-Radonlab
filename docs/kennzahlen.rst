@@ -5,6 +5,14 @@ Alle Kennzahlen berechnet :func:`radonlab.analysis.stats.summarize`. In die Stat
 gültige Werte ein, also endliche Werte ohne Markierung. Im Folgenden sind :math:`C_1 \dots C_n`
 diese Werte und :math:`\Delta t` der Messabstand.
 
+**Sättigung:** Gesättigte Radonwerte sind keine gültigen Werte, ihre wahre Höhe ist aber
+mindestens das Plateau. Darum zählen sie mit der Plateauhöhe in Mittelwert, geometrisches Mittel,
+Median, Perzentile, Zeitanteile über den Schwellen und Exposition. Betroffene Zahlen sind dann
+Untergrenzen und stehen mit „≥“ in der Tabelle. Perzentile, deren Rang unterhalb der gesättigten
+Werte liegt, bleiben exakt. Standardabweichung und GSD stammen nur aus den ungesättigten Werten.
+Beispiel ``HWZ-hermetisch-Fass.txt`` (173 von 1170 Werten gesättigt): Median 123,5 statt 74,
+Zeitanteil über 300 Bq/m³ mindestens 39,8 % statt 29,4 %, Mittelwert mindestens 931 statt 451.
+
 Lage und Streuung
 -----------------
 
@@ -33,7 +41,8 @@ Geometrisches Mittel und GSD
 Steilste Steigung
 -----------------
 
-Siehe :func:`radonlab.analysis.stats.steepest_slopes`. Der Vergleich zweier Mittelwerte statt
+Siehe :func:`radonlab.analysis.stats.steepest_slopes`. Der angegebene Zeitpunkt ist die Grenze
+zwischen den beiden verglichenen Fenstern, also das Ende des Intervalls vor dem Sprung. Der Vergleich zweier Mittelwerte statt
 zweier Einzelwerte ist wichtig: In ``messwerte_buero.txt`` springt ein einzelner Wert von 123 auf
 434 Bq/m³. Die Fensterbreite stellt ``--slope-window`` ein, Standard sind 3 h.
 
@@ -46,15 +55,16 @@ Die integrierte Exposition ist die Summe aus Konzentration mal Zeit:
 
    X = \sum_i C_i\,\Delta t
 
-Sie hat die Einheit Bq·h/m³. Lücken und gesättigte Werte fehlen darin. Bei Sättigung ist sie also
-zu niedrig.
+Sie hat die Einheit Bq·h/m³. Lücken fehlen darin, gesättigte Werte zählen mit der Plateauhöhe. Bei
+Sättigung ist sie also eine Untergrenze („≥“).
 
 Zeitanteil über einer Schwelle
 ------------------------------
 
-Anteil der gültigen Werte über der Schwelle. Standard sind 100 Bq/m³ (WHO-Empfehlung) und
-300 Bq/m³ (deutscher Referenzwert). Die Referenzwerte gelten für Jahresmittel; der Zeitanteil ist
-nur eine Orientierung.
+Anteil der gültigen und gesättigten Werte über der Schwelle; gesättigte Werte zählen mit der
+Plateauhöhe, bei Sättigung ist der Anteil eine Untergrenze. Standard sind 100 Bq/m³
+(WHO-Empfehlung) und 300 Bq/m³ (deutscher Referenzwert). Die Referenzwerte gelten für
+Jahresmittel; der Zeitanteil ist nur eine Orientierung.
 
 Zählstatistik
 -------------
@@ -99,4 +109,6 @@ Nacht/Tag und Wochenende/Werktag
 --------------------------------
 
 Quotient der Mittelwerte. Als Nacht gelten 22 bis 6 Uhr Ortszeit, als Wochenende Samstag und
-Sonntag. Ein Wert über 1 heißt: In der Nacht bzw. am Wochenende ist mehr Radon in der Luft.
+Sonntag. Wie bei den Mustern zählt die Mitte des Messintervalls: Der Wert mit Stempel 06:03
+beschreibt 05:03 bis 06:03 und gehört zur Nacht. Ein Wert über 1 heißt: In der Nacht bzw. am
+Wochenende ist mehr Radon in der Luft. Büro: Nacht/Tag 1,00, Wochenende/Werktag 1,16.

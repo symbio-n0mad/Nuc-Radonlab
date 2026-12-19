@@ -32,9 +32,9 @@ from radonlab.analysis.decompose import decompose
 from radonlab.analysis.fold import GROUPS, POSITIONS, FoldSpec, fold
 from radonlab.analysis.periods import FREQUENCIES, period_means
 from radonlab.analysis.spectrum import amplitude_spectrum
-from radonlab.cli.patterns import describe_fold
+from radonlab.cli.patterns import daily_line_note, describe_fold, describe_spectrum
 from radonlab.cli.physics import breathing, describe_correlation, describe_decay
-from radonlab.core.durations import format_hours, parse_duration_h
+from radonlab.core.durations import parse_duration_h
 from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import tr
 from radonlab.core.units import BQ_M3, convert
@@ -50,6 +50,7 @@ from radonlab.plotting.mpl import LIGHT, Theme
 from radonlab.plotting.spec import (
     MAX_SERIES,
     AnySpec,
+    correlation_in_units,
     correlation_spec,
     decay_spec,
     decomposition_spec,
@@ -61,6 +62,8 @@ from radonlab.plotting.spec import (
 )
 
 Job = Callable[[], tuple[AnySpec, str]]
+#: Qt-Eigenschaft für Auswahllisten, deren Einträge Messreihen sind (Daten: Kennung).
+SERIES_COMBO = "radonlab_series_combo"
 
 
 def _combo(items: list[tuple[str, str]], lang: str, combo: QComboBox | None = None) -> QComboBox:
@@ -92,6 +95,9 @@ class AnalysisTab(QWidget):
         self.workspace, self.settings, self.runner = workspace, settings, runner
         self.theme: Theme = LIGHT
         self.spec: AnySpec | None = None
+        #: Woraus das gezeigte Ergebnis berechnet wurde, siehe :meth:`result_is_current`.
+        self.source: tuple | None = None
+        self._pending_source: tuple | None = None
         self.dirty = True
         self.labels: dict[str, QLabel] = {}
 
@@ -168,10 +174,18 @@ class AnalysisTab(QWidget):
         return widget
 
     def state(self) -> dict:
-        """Einstellungen der Bedienelemente, zum Speichern in der Sitzung."""
+        """Einstellungen der Bedienelemente, zum Speichern in der Sitzung.
+
+        Auswahllisten mit Messreihen speichern die Lage der Reihe im Arbeitsbereich, nicht ihre
+        Kennung: Die Kennungen werden beim Öffnen einer Sitzung neu vergeben.
+        """
         values = {}
+        keys = [entry.key for entry in self.workspace.entries()]
         for name, widget in vars(self).items():
-            if isinstance(widget, QComboBox):
+            if isinstance(widget, QComboBox) and widget.property(SERIES_COMBO):
+                key = widget.currentData()
+                values[name] = {"series_index": keys.index(key) if key in keys else None}
+            elif isinstance(widget, QComboBox):
                 values[name] = widget.currentData()
             elif isinstance(widget, QLineEdit):
                 values[name] = widget.text()
@@ -181,9 +195,14 @@ class AnalysisTab(QWidget):
 
     def restore(self, values: dict) -> None:
         """Stellt mit :meth:`state` gesicherte Einstellungen wieder her."""
+        keys = [entry.key for entry in self.workspace.entries()]
         for name, value in values.items():
             widget = getattr(self, name, None)
             if isinstance(widget, QComboBox):
+                if isinstance(value, dict) and "series_index" in value:
+                    position = value["series_index"]
+                    value = keys[position] if isinstance(position, int) and \
+                        0 <= position < len(keys) else None
                 index = widget.findData(value)
                 if index >= 0:
                     widget.setCurrentIndex(index)
@@ -232,12 +251,32 @@ class AnalysisTab(QWidget):
 
         Radon und Temperatur in einem Tagesverlauf übereinander wären nicht vergleichbar.
         """
-        reference = self.workspace.current_entry() or (entries[0] if entries else None)
+        # Bezug ist die ausgewählte Reihe, sofern sie zu den übergebenen (sichtbaren) gehört.
+        # Eine ausgeblendete Reihe einer anderen Größe darf die Ansicht nicht bestimmen.
+        current = self.workspace.current_entry()
+        keys = [entry.key for entry in entries]
+        reference = current if current is not None and current.key in keys else (
+            entries[0] if entries else None)
         if reference is None:
             raise RadonlabError(tr("needs_series", self.settings.language))
         kind = reference.series.quantity
         same = [entry for entry in entries if entry.series.quantity == kind]
-        return same or [reference], kind, reference.series.display_unit(self.settings.unit)
+        return same, kind, reference.series.display_unit(self.settings.unit)
+
+    def _source_now(self) -> tuple:
+        """Stand, von dem eine Rechnung ausgeht: ausgewählte Reihe, Einheit, Sprache."""
+        entry = self.workspace.current_entry()
+        return (entry.series if entry is not None else None, self.settings.unit,
+                self.settings.language)
+
+    def result_is_current(self) -> bool:
+        """Wahr, wenn das gezeigte Ergebnis noch zur ausgewählten Reihe und den Einstellungen
+        passt. Ein verdeckter Reiter rechnet nicht nach; sein altes Ergebnis darf dann etwa nicht
+        in den Bericht."""
+        if self.spec is None or self.source is None:
+            return False
+        series, unit, lang = self._source_now()
+        return self.source[0] is series and self.source[1:] == (unit, lang)
 
     def refresh(self) -> None:
         """Rechnet neu, sofern sichtbar."""
@@ -249,6 +288,7 @@ class AnalysisTab(QWidget):
         except RadonlabError as error:
             self._show_message(str(error))
             return
+        self._pending_source = self._source_now()
         busy = tr("computing", self.settings.language)
         if self.spec is None:
             self._show_message(busy)
@@ -258,12 +298,14 @@ class AnalysisTab(QWidget):
 
     def _show_message(self, text: str) -> None:
         self.spec = None
+        self.source = None
         self.message.setText(text)
         self.summary.setText("")
         self.stack.setCurrentIndex(0)
 
     def _show(self, result: tuple[AnySpec, str]) -> None:
         self.spec, text = result
+        self.source = self._pending_source
         self.figure.clear()
         mpl.draw(self.spec, self.figure, self.theme)
         self.canvas.draw_idle()
@@ -322,6 +364,9 @@ class ProfileTab(AnalysisTab):
         def job() -> tuple[AnySpec, str]:
             results = [fold(item, spec, tz, lang) for item in series]
             lines = [line for result in results for line in describe_fold(result, unit, lang)]
+            if position == "hour_of_day":
+                notes = (daily_line_note(item, unit, lang) for item in series)
+                lines += [note for note in notes if note]
             return profile_spec(results, **options), "\n".join(lines)
 
         return job
@@ -337,8 +382,10 @@ class MeansTab(AnalysisTab):
         self.controls.addStretch(1)
 
     def translate_controls(self, lang: str) -> None:
+        first = self.by.count() == 0
         _combo([(item, f"by_{item}") for item in FREQUENCIES], lang, self.by)
-        if self.by.findData("month") >= 0 and self.by.currentData() == "day":
+        if first and self.by.findData("month") >= 0:
+            # Vorgabe Monatsmittel nur beim ersten Füllen; ein Sprachwechsel behält die Wahl.
             self.by.setCurrentIndex(self.by.findData("month"))
 
     def prepare(self) -> Job:
@@ -382,9 +429,11 @@ class SpectrumTab(AnalysisTab):
 
     def build_controls(self) -> None:
         self.max_period = self.add_control("period", QLineEdit())
-        self.max_period.setPlaceholderText(tr("auto", "de"))
         self.max_period.setMaximumWidth(90)
         self.controls.addStretch(1)
+
+    def translate_controls(self, lang: str) -> None:
+        self.max_period.setPlaceholderText(tr("auto", lang))
 
     def prepare(self) -> Job:
         lang = self.settings.language
@@ -394,13 +443,8 @@ class SpectrumTab(AnalysisTab):
 
         def job() -> tuple[AnySpec, str]:
             spectra = [amplitude_spectrum(item, longest) for item in series]
-            lines = []
-            for spectrum in spectra:
-                peaks = ", ".join(
-                    f"{format_hours(peak.period_h)}: {convert(peak.amplitude, BQ_M3, unit):.1f}"
-                    for peak in spectrum.peaks
-                )
-                lines.append(f"{spectrum.name}: {peaks or '–'} {unit if peaks else ''}")
+            lines = [line for spectrum in spectra
+                     for line in describe_spectrum(spectrum, unit, lang)]
             return spectrum_spec(spectra, unit, lang), "\n".join(lines)
 
         return job
@@ -481,6 +525,7 @@ def fill_series_combo(combo: QComboBox, entries: list[Entry], empty: str | None 
     position = combo.findData(chosen)
     combo.setCurrentIndex(max(position, 0))
     combo.blockSignals(False)
+    combo.setProperty(SERIES_COMBO, True)
 
 
 class DecayTab(WindowTab):
@@ -532,6 +577,40 @@ class DecayTab(WindowTab):
         self.thoron.currentIndexChanged.connect(self._enable)
         for signal in (self.workspace.entries_changed, self.workspace.entry_updated):
             signal.connect(self._fill_sensors)
+        # Offset und Raumluft stehen in der Anzeigeeinheit; wechselt sie, wird umgerechnet.
+        self._unit = self.settings.unit
+        self.settings.changed.connect(self._unit_changed)
+
+    def _convert_fields(self, source: str, target: str) -> None:
+        """Rechnet die Konzentrationsfelder von ``source`` in ``target`` um."""
+        if source == target:
+            return
+        for edit in (self.offset_value, self.ambient):
+            try:
+                value = _number(edit.text())
+            except RadonlabError:
+                continue  # keine Zahl: unverändert lassen, die Rechnung meldet den Fehler
+            if value is not None:
+                edit.setText(f"{float(convert(value, source, target)):.6g}")
+
+    def _unit_changed(self, key: str) -> None:
+        if key != "unit":
+            return
+        self._convert_fields(self._unit, self.settings.unit)
+        self._unit = self.settings.unit
+        self.offset_value.setPlaceholderText(self._unit)
+        self.ambient.setPlaceholderText(self._unit)
+
+    def state(self) -> dict:
+        values = super().state()
+        values["concentration_unit"] = self._unit
+        return values
+
+    def restore(self, values: dict) -> None:
+        super().restore(values)
+        saved = values.get("concentration_unit")
+        if isinstance(saved, str):
+            self._convert_fields(saved, self.settings.unit)
 
     def _fill_sensors(self, *_args) -> None:
         none = tr("none", self.settings.language)
@@ -623,6 +702,7 @@ class CorrelationTab(AnalysisTab):
     def _fill_series(self, *_args) -> None:
         entries = [entry for entry in self.workspace.visible() if entry.series.anchor is not None]
         for index, combo in enumerate((self.first, self.second)):
+            combo.setProperty(SERIES_COMBO, True)
             chosen = combo.currentData()
             combo.blockSignals(True)
             combo.clear()
@@ -650,10 +730,12 @@ class CorrelationTab(AnalysisTab):
         second = self.workspace.get(self.second.currentData()).series
         if first is second:
             raise RadonlabError(tr("corr_needs_two", lang))
-        units = [item.display_unit(self.settings.unit) for item in (first, second)]
+        radon_unit = self.settings.unit
+        units = [item.display_unit(radon_unit) for item in (first, second)]
 
         def job() -> tuple[AnySpec, str]:
-            result = correlate(first, second, level, max_lag, tz)
+            result = correlation_in_units(correlate(first, second, level, max_lag, tz), first,
+                                          second, radon_unit)
             spec = correlation_spec(result, units[0], units[1], first.quantity, second.quantity,
                                     lang)
             return spec, "\n".join(describe_correlation(result, lang))

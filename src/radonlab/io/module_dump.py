@@ -1,10 +1,20 @@
-"""Parser für gespeicherte Ausgaben des Python-Moduls ``radoneye``.
+r"""Parser für gespeicherte Ausgaben des Python-Moduls ``radoneye``.
 
 ``await client.history()`` liefert ein Wörterbuch mit ``values_bq_m3`` und ``values_pci_l``.
 Gelesen werden beide Speicherformen: die direkte ``print``-Ausgabe (Python-Schreibweise) und
 ``json.dumps``. Text vor der ersten geschweiften Klammer wird ignoriert.
 
 Die Daten enthalten keine Zeitstempel. Das Modul liefert Stundenwerte.
+
+Rundung: Das Gerät speichert jeden Stundenwert als ganze Zahl :math:`r` in pCi/L × 100. Die
+Handy-App exportiert :math:`\lfloor 0{,}37\,r \rfloor` Bq/m³, ``radoneye`` 3.0.0 dagegen
+:math:`\operatorname{round}(r / 2{,}7)` in ``values_bq_m3``; das liegt bei etwa der Hälfte der Werte
+1 Bq/m³ höher. Enthält die Ausgabe ``values_pci_l`` (:math:`r / 100`), rechnet radonlab daraus wie
+die App und wie :func:`radonlab.device.bluetooth.parse_history_v1`. Bei den Urlaubsdaten stimmen
+so alle 143 Werte mit dem Export überein, mit ``values_bq_m3`` nur 68.
+
+Die Ausgaben stammen von einem RadonEYE RD200; das Modell steht darum in den Metadaten, damit die
+Sättigungsgrenze des RD200 (3696 Bq/m³) gilt.
 """
 
 from __future__ import annotations
@@ -53,6 +63,10 @@ def parse_module_dump(text: str, name: str) -> Series:
         raise FormatError(f"{name}: Der Schlüssel values_bq_m3 fehlt.")
     if not data["values_bq_m3"]:
         raise EmptyMeasurementError(f"{name}: Die Historie enthält keine Messwerte.")
+    values = data["values_bq_m3"]
+    pci = data.get("values_pci_l")
+    if isinstance(pci, list) and len(pci) == len(values):
+        values = [round(value * 100) * 37 // 100 for value in pci]
     return Series(
-        name, data["values_bq_m3"], HISTORY_STEP_S, metadata={"format": "radoneye-history"}
+        name, values, HISTORY_STEP_S, metadata={"format": "radoneye-history", "model": "RD200"}
     )

@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import html
 import io
+import textwrap
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -29,7 +30,7 @@ from radonlab import __version__
 from radonlab.analysis.fold import FoldSpec, fold
 from radonlab.analysis.periods import period_means
 from radonlab.analysis.stats import summarize
-from radonlab.cli.patterns import describe_fold
+from radonlab.cli.patterns import daily_line_note, describe_fold
 from radonlab.cli.report import format_duration, summary_rows
 from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import tr
@@ -151,6 +152,9 @@ def build_sections(report: ReportInput) -> list[Section]:
             continue
         results = [fold(item, FoldSpec(position), tz, lang) for item in usable]
         lines = [line for result in results for line in describe_fold(result, unit, lang)]
+        if position == "hour_of_day":
+            notes = (daily_line_note(item, unit, lang) for item in usable)
+            lines += [part for note in notes if note for part in textwrap.wrap(note, 110)]
         sections.append(Section(tr(key, lang), spec=profile_spec(results, unit=unit, lang=lang),
                                 lines=lines))
 

@@ -23,7 +23,10 @@ Tagebuch als CSV
 
 Das Tagebuch lässt sich als CSV austauschen, mit den Spalten ``start``, ``end``, ``category`` und
 ``text``. Zeiten in Ortszeit als ``JJJJ-MM-TT HH:MM``; ``end`` bleibt bei Zeitpunkten leer.
-Komma oder Semikolon als Trennzeichen.
+Komma oder Semikolon als Trennzeichen. radonlab schreibt die Zeiten mit Abstand zu UTC
+(``2025-10-26 02:30+01:00``), damit die doppelte Stunde bei der Zeitumstellung im Herbst
+eindeutig bleibt; Zeiten ohne diese Angabe gelten als Ortszeit (in der doppelten Stunde als
+Sommerzeit).
 """
 
 from __future__ import annotations
@@ -131,6 +134,17 @@ def _plain(value):
     return str(value)
 
 
+def _json_value(value):
+    """Wandelt Werte, die ``json`` nicht kennt, etwa numpy-Zahlen oder Zeitpunkte."""
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, pd.Timestamp):
+        return value.isoformat()
+    raise TypeError(f"Nicht speicherbar: {type(value).__name__}")
+
+
 def _series_csv(series: Series) -> str:
     lines = ["value,flags"]
     for value, flag in zip(series.values, series.flags, strict=True):
@@ -180,6 +194,19 @@ def save_session(session: Session, path: str | Path) -> Path:
         "series": [],
     }
     temporary = path.with_name(path.name + ".tmp")
+    try:
+        _write_archive(temporary, session, document)
+    except (TypeError, ValueError) as error:
+        temporary.unlink(missing_ok=True)
+        raise FormatError(f"{path.name}: Sitzung nicht speicherbar ({error}).") from None
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+    temporary.replace(path)
+    return path
+
+
+def _write_archive(temporary: Path, session: Session, document: dict) -> None:
     with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for number, entry in enumerate(session.entries, start=1):
             series = entry.series
@@ -201,9 +228,8 @@ def save_session(session: Session, path: str | Path) -> Path:
                 "style": entry.style,
                 "slot": entry.slot,
             })
-        archive.writestr("session.json", json.dumps(document, indent=2, ensure_ascii=False))
-    temporary.replace(path)
-    return path
+        archive.writestr("session.json", json.dumps(document, indent=2, ensure_ascii=False,
+                                                    default=_json_value))
 
 
 def load_session(path: str | Path) -> Session:
@@ -252,9 +278,12 @@ def event_from_empty_file(error: EmptyMeasurementError, name: str) -> Event | No
 
 
 def write_events_csv(events: list[Event], path: str | Path, tz: str = DEFAULT_TZ) -> None:
-    """Schreibt das Tagebuch als CSV in Ortszeit."""
+    """Schreibt das Tagebuch als CSV in Ortszeit mit Abstand zu UTC (siehe Modulbeschreibung)."""
     def local(stamp: pd.Timestamp | None) -> str:
-        return "" if stamp is None else stamp.tz_convert(tz).strftime("%Y-%m-%d %H:%M")
+        if stamp is None:
+            return ""
+        offset = stamp.tz_convert(tz).strftime("%z")
+        return stamp.tz_convert(tz).strftime("%Y-%m-%d %H:%M") + f"{offset[:3]}:{offset[3:]}"
 
     with open(path, "w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)

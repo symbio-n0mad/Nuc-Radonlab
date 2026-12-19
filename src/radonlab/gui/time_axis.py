@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pyqtgraph as pg
 
-from radonlab.core.i18n import month_names
+from radonlab.core.i18n import month_names, weekday_names
 from radonlab.plotting.gaps import AxisGaps
 
 
@@ -59,6 +59,7 @@ class TimeAxis(pg.DateAxisItem):
         spec = next((item for item in self.zoomLevel.tickSpecs if item.spacing == spacing), None)
         pattern = spec.format if spec is not None else "%d.%m.%Y %H:%M"
         months = month_names(self.lang)
+        days = weekday_names(self.lang)
         labels = []
         for value in self.gaps.expand(values):
             try:
@@ -66,7 +67,9 @@ class TimeAxis(pg.DateAxisItem):
             except (OverflowError, OSError, ValueError):
                 labels.append("")
                 continue
-            text = moment.strftime(pattern.replace("%b", months[moment.month - 1]))
+            local = pattern.replace("%b", months[moment.month - 1]).replace(
+                "%a", days[moment.weekday()])
+            text = moment.strftime(local)
             if "%f" in pattern:
                 text = text[:-3]
             elif "%Y" in pattern:

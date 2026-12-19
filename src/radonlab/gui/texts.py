@@ -198,6 +198,10 @@ TEXTS = {
         "Zum Beispiel Temperatur innen minus außen: Sie treibt den Kamineffekt.",
         "For example temperature inside minus outside: it drives the stack effect.",
     ),
+    "difference_two": (
+        "Dafür braucht es zwei verschiedene Reihen mit Uhrzeit.",
+        "This needs two different series with a clock time.",
+    ),
     "series_a": ("Reihe A", "Series A"),
     "series_b": ("Reihe B", "Series B"),
     "corr_level": ("Ebene", "Level"),
@@ -310,6 +314,7 @@ TEXTS = {
     "anchor_stamp": ("Zeitstempel im Intervall", "Timestamp within interval"),
     "stamp_end": ("am Ende (Standard)", "at the end (default)"),
     "stamp_start": ("am Anfang", "at the start"),
+    "stamp_point": ("Zeitpunkt (Momentanwert)", "point in time (snapshot)"),
     "anchor_preview": ("Ergibt: {start} bis {end}", "Gives: {start} to {end}"),
     "anchor_info": (
         "{n} Werte zu je {step}, zusammen {duration}", "{n} values of {step}, {duration}"

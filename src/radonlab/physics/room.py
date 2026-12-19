@@ -22,8 +22,10 @@ Die Ableitung macht die Formel sehr rauschempfindlich: Zwei benachbarte Stundenw
 allein durch die Zählstatistik um 10 bis 20 Bq/m³. radonlab glättet darum vorher mit einem
 Hann-Fenster der Breite :math:`w` (Standard 6 h; der Bericht empfiehlt eine Fensterfunktion) und
 bildet die Ableitung als zentrale Differenz
-:math:`(C_{n+1} - C_{n-1}) / (2\Delta t)`. Diese liegt zeitlich genau beim Wert :math:`C_n`;
-die Vorwärtsdifferenz des Berichts wäre um einen halben Schritt versetzt. Lücken werden nicht
+:math:`(C_{n+1} - C_{n-1}) / (2\Delta t)`. Das Fenster hat immer eine ungerade Anzahl Werte
+(6 h bei Stundenwerten also 7 Werte), damit es symmetrisch um :math:`C_n` liegt; so liegen
+geglätteter Wert und Ableitung zeitlich genau beim Wert :math:`C_n`. Die Vorwärtsdifferenz des
+Berichts wäre um einen halben Schritt versetzt. Lücken werden nicht
 überbrückt: Wo im Fenster Werte fehlen, wird mit den vorhandenen gewichtet.
 
 Wo :math:`C` nahe :math:`C_a` liegt, geht der Nenner gegen null und :math:`k` wird beliebig
@@ -96,15 +98,24 @@ SOURCE_RATE = "source_rate"
 
 
 def smooth(series: Series, width_h: float = DEFAULT_FILTER_H) -> np.ndarray:
-    """Glättet mit einem Hann-Fenster der Breite ``width_h``; ungültige Werte zählen nicht."""
+    """Glättet mit einem Hann-Fenster der Breite ``width_h``; ungültige Werte zählen nicht.
+
+    Die Anzahl Werte im Fenster wird auf eine ungerade Zahl aufgerundet, damit das Fenster
+    symmetrisch um den jeweiligen Wert liegt und das Ergebnis nicht um einen halben Schritt
+    versetzt ist. Kürzere Reihen als das Fenster sind erlaubt.
+    """
     valid = series.valid_mask()
     count = max(int(round(width_h / series.step_h)), 1)
+    count += 1 - count % 2
     if count < 3:
         return np.where(valid, series.values, np.nan)
     window = np.hanning(count + 2)[1:-1]
     values = np.where(valid, series.values, 0.0)
-    weighted = np.convolve(values, window, mode="same")
-    weights = np.convolve(valid.astype(float), window, mode="same")
+    # Volle Faltung und mittiger Ausschnitt: hat immer die Länge der Reihe, auch wenn sie
+    # kürzer als das Fenster ist (mode="same" liefert dann die Fensterlänge).
+    offset = (count - 1) // 2
+    weighted = np.convolve(values, window, mode="full")[offset:offset + values.size]
+    weights = np.convolve(valid.astype(float), window, mode="full")[offset:offset + values.size]
     result = np.full(values.size, np.nan)
     enough = weights > 0.5 * window.sum()
     result[enough] = weighted[enough] / weights[enough]
@@ -165,8 +176,9 @@ def source_two_point(c0: float, c1: float, hours: float, exchange: float,
     if hours <= 0:
         raise RadonlabError("Die Zeit zwischen den beiden Werten muss positiv sein.")
     rate = exchange + constants.RN222_LAMBDA
-    growth = math.exp(rate * hours)
-    return (rate * c1 * growth - rate * c0 - exchange * ambient * (growth - 1)) / (growth - 1)
+    # Durch exp(L·t) gekürzt, damit lange Zeiten oder große Luftwechsel nicht überlaufen.
+    decay = math.exp(-rate * hours)
+    return (rate * c1 - rate * c0 * decay) / -math.expm1(-rate * hours) - exchange * ambient
 
 
 def source_from_flow(flow_m3_h: float, volume_m3: float, concentration: float,
@@ -203,8 +215,12 @@ def building_mean(series_list: list[Series], volumes: list[float],
     weights = np.asarray(volumes, dtype=float)
     frame = aligned.values.to_numpy(dtype=float)
     complete = np.isfinite(frame).all(axis=1)
-    values = np.full(frame.shape[0], np.nan)
-    values[complete] = frame[complete] @ weights / weights.sum()
+    # Auf ein lückenloses Raster legen: Fehlen in allen Räumen zugleich Werte, darf die Zeitachse
+    # danach nicht zusammenrücken.
+    slots = np.rint((aligned.times - aligned.times[0]).total_seconds().to_numpy()
+                    / aligned.step_s).astype(np.int64)
+    values = np.full(int(slots[-1]) + 1, np.nan)
+    values[slots[complete]] = frame[complete] @ weights / weights.sum()
     start = aligned.times[0] - pd.Timedelta(seconds=aligned.step_s / 2)
     return Series(name, values, aligned.step_s, quantity=RADON,
                   anchor=TimeAnchor("start", start), stamp_at="interval_start",

@@ -26,9 +26,12 @@ def test_gaps_are_bridged_and_reported():
 
 
 def test_pure_decay_has_no_peaks(data_dir):
+    from radonlab.analysis.saturation import mark_saturation
     from radonlab.io.loader import load
 
-    assert amplitude_spectrum(load(data_dir / "HWZ-hermetisch-Fass.txt")).peaks == []
+    # Wie in CLI und Oberfläche mit markierter Sättigung; das Plateau ist kein Rauschen.
+    series = mark_saturation(load(data_dir / "HWZ-hermetisch-Fass.txt"))[0]
+    assert amplitude_spectrum(series).peaks == []
 
 
 def test_too_short():
