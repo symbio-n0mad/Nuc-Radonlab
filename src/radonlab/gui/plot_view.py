@@ -234,7 +234,7 @@ class TimeSeriesView(QWidget):
     def _set_axis(self) -> None:
         lang = self.settings.language
         if self.mode == "time":
-            axis = TimeAxis(self.settings.tz, self.gaps, lang)
+            axis = TimeAxis(self.settings.tz, self.gaps, lang, caption=True)
         else:
             axis = pg.AxisItem("bottom")
             axis.setLabel(tr("axis_elapsed_h", lang))

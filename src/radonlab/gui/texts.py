@@ -308,7 +308,24 @@ TEXTS = {
     # Dialoge
     "anchor_title": ("Zeitanker für {name}", "Time anchor for {name}"),
     "anchor_kind_start": ("Messbeginn", "Start of measurement"),
-    "anchor_kind_end": ("Messende (empfohlen)", "End of measurement (recommended)"),
+    "anchor_kind_end": ("Messende (Ende des letzten Werts)",
+                        "End of measurement (end of the last value)"),
+    "anchor_kind_stop": ("Messung beendet um (letzter Wert davor)",
+                         "Measurement stopped at (last value before)"),
+    "anchor_power_on": ("Gerät eingeschaltet um", "Device switched on at"),
+    "anchor_power_unknown": ("unbekannt", "unknown"),
+    "anchor_power_from": ("Vorschlag aus {source}", "Suggested from {source}"),
+    "anchor_power_series": ("der Auslesung dieser Reihe", "this series' reading"),
+    "anchor_power_read": ("der Auslesung vom {when}", "the reading of {when}"),
+    "anchor_stop_snapped": ("Letzter Wert endete um {end} (volle Stunde seit dem Einschalten).",
+                            "Last value ended at {end} (full hour since switching on)."),
+    "anchor_stop_unknown": (
+        "Takt unbekannt: Der letzte Wert endete zwischen {first} und {last}, angesetzt ist die "
+        "Mitte (±{half}). Mit dem Einschaltzeitpunkt wird es genau.",
+        "Rhythm unknown: the last value ended between {first} and {last}; the middle is used "
+        "(±{half}). The switch-on time makes it exact."),
+    "anchor_stop_early": ("Bis dahin lief seit dem Einschalten noch keine volle Stunde.",
+                          "Less than a full hour since switching on."),
     "anchor_none": ("Ohne Uhrzeit", "Without clock time"),
     "anchor_time": ("Zeitpunkt", "Time"),
     "anchor_stamp": ("Zeitstempel im Intervall", "Timestamp within interval"),
@@ -476,6 +493,9 @@ TEXTS = {
     "dev_beeped": ("Gepiept.", "Beeped."),
     "dev_reading_history": ("Lese Historie, das kann einige Minuten dauern …",
                             "Reading history, this may take a few minutes …"),
+    "dev_history_split": (
+        "Neustart erkannt: Uhrzeiten aus früheren Auslesungen, {n} Reihen (je Betriebsabschnitt)",
+        "Restart detected: times from earlier readings, {n} series (one per operating period)"),
     "dev_history_done": ("{n} Stundenwerte geladen, gespeichert als {path}",
                          "{n} hourly values loaded, saved as {path}"),
     "dev_settings_title": ("Geräteeinstellungen", "Device settings"),

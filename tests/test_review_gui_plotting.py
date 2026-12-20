@@ -340,3 +340,29 @@ def test_even_smoothing_window_is_centred():
     with_gap[40:60] = np.nan
     smoothed = _rolling_mean(with_gap, 1.0, 4)
     assert np.isnan(smoothed[50]) and smoothed[30] == pytest.approx(30.0)
+
+
+def test_anchor_dialog_stopped_at_snaps_to_the_device_rhythm(qtbot):
+    from PySide6.QtCore import QDateTime
+    from PySide6.QtWidgets import QDialogButtonBox
+
+    from radonlab.gui.workspace import Workspace
+
+    workspace = Workspace()
+    entry = workspace.add_series(hourly("A"))
+    power_on = localize("2026-12-20 12:00")
+    dialog = AnchorDialog(entry, "Europe/Berlin", "de", power_ons=[(power_on, "Test")])
+    qtbot.addWidget(dialog)
+    dialog.stop_button.setChecked(True)
+    dialog.time_edit.setDateTime(QDateTime.fromString("20.12.2026 14:35", "dd.MM.yyyy HH:mm"))
+    assert "Test" in dialog.power_source.text()
+    anchor, _ = dialog.result_anchor()
+    assert anchor.when == localize("2026-12-20 14:00")
+    dialog.power_unknown.setChecked(True)
+    anchor, _ = dialog.result_anchor()
+    assert anchor.when == localize("2026-12-20 14:05")  # Mitte der letzten Stunde
+    assert "±30 min" in dialog.preview.text()
+    dialog.power_unknown.setChecked(False)
+    dialog.time_edit.setDateTime(QDateTime.fromString("20.12.2026 12:30", "dd.MM.yyyy HH:mm"))
+    assert dialog.result_anchor()[0] is None
+    assert not dialog.buttons.button(QDialogButtonBox.StandardButton.Ok).isEnabled()

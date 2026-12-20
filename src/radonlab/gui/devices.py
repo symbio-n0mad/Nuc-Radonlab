@@ -54,12 +54,14 @@ from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import tr
 from radonlab.device.base import ALARM_INTERVALS, Backend, DeviceInfo, DeviceStatus
 from radonlab.device.logger import DEFAULT_POLL_S, LiveLogger, LogRecord, read_live_log
+from radonlab.device.reads import find_reads
 from radonlab.device.service import (
     apply_settings,
     beep,
     format_status,
     read_history,
     read_status,
+    split_history,
     write_ftlab,
 )
 from radonlab.gui.settings import Settings
@@ -428,10 +430,16 @@ class DevicePanel(QWidget):
             path = folder / f"SN{serial}_{end:%Y-%m-%d_%H%M}.txt"
             write_ftlab(series, path, self.settings.tz)
             series.source = path
-            self.workspace.add_series(mark_saturation(series)[0])
+            reads = find_reads(folder, status.serial, exclude=path)
+            parts = split_history(series, status, reads, self.settings.tz)
             self.message(tr("dev_history_done", self.lang, n=len(series), path=str(path)))
-            for note in series.notes:
-                self.message(note)
+            if len(parts) > 1:
+                self.message(tr("dev_history_split", self.lang, n=len(parts)))
+            for part in parts:
+                part.source = path
+                self.workspace.add_series(mark_saturation(part)[0])
+                for note in part.notes:
+                    self.message(note)
 
         self.runner.submit(read_history(self._backend(), address), done, self._error)
 

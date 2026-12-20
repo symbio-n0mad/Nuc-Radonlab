@@ -72,6 +72,7 @@ def test_history_anchor_notes_mismatch():
     assert "Zeitanker prüfen" in note
     _, note = history_anchor(3, status)
     assert "ließe 10 erwarten" in note
+    assert "Löschen der Daten" in note  # Löschen setzt die Laufzeit nicht zurück
 
 
 def test_ftlab_round_trip(tmp_path):

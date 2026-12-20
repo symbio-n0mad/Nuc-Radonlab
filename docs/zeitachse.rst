@@ -37,6 +37,15 @@ hier, der erste Wert komme rund 1,5 h nach dem Start; das sind aber die 29 Minut
 angefangenen Stunde beim Auslesen und ein fehlender Wert. Kennt man nur das Ende, ist es bis zu
 einer Stunde zu spät; kennt man nur den Start, stimmt er, solange kein Wert fehlt.
 
+Im Dialog **Zeitanker** (Doppelklick auf eine Reihe) gibt es dafür „Messung beendet um (letzter
+Wert davor)“: Man trägt die Uhrzeit ein, zu der die Messung beendet wurde, und den
+Einschaltzeitpunkt des Geräts. Der letzte Wert endet dann mit der letzten vollen Stunde seit dem
+Einschalten. Das gilt auch nach dem Löschen der Daten, denn das Gerät behält seinen Stundentakt.
+Den Einschaltzeitpunkt schlägt radonlab vor, wenn es das Gerät seit dem Einschalten einmal
+ausgelesen hat (aus der Reihe selbst oder aus den gespeicherten Historien im Aufzeichnungsordner,
+passend zur Seriennummer, also auch für einen App-Export). Ist er unbekannt, setzt radonlab die
+Mitte der letzten Stunde an, auf ±30 min genau.
+
 Zeitraum wählen
 ---------------
 

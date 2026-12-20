@@ -11,6 +11,7 @@ Aufbau
   alles ohne Bluetooth, auch die Tests.
 * :mod:`radonlab.device.service`: Historie als Messreihe mit Zeitanker, Speichern im
   FTLAB-Format.
+* :mod:`radonlab.device.reads`: frühere Auslesungen, Uhrzeiten nach einem Neustart.
 * :mod:`radonlab.device.logger`: Dauer-Aufzeichnung der 10-Minuten-Werte.
 
 Was das Gerät kann

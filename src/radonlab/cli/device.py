@@ -20,6 +20,7 @@ from radonlab.core.errors import RadonlabError
 from radonlab.core.series import DEFAULT_TZ
 from radonlab.device.base import ALARM_INTERVALS, Backend
 from radonlab.device.logger import DEFAULT_POLL_S, LiveLogger, LogRecord
+from radonlab.device.reads import find_reads
 from radonlab.device.service import (
     beep,
     format_status,
@@ -27,6 +28,7 @@ from radonlab.device.service import (
     read_status,
     set_alarm,
     set_unit,
+    split_history,
     write_ftlab,
 )
 
@@ -91,7 +93,7 @@ async def _run(args: argparse.Namespace) -> None:
             print(f"{address}:")
             print("\n".join("  " + line for line in format_status(status, args.tz)))
         elif action == "history":
-            series, _ = await read_history(backend, address)
+            series, status = await read_history(backend, address)
             target = Path(args.output or ".")
             if _is_folder(args.output):
                 target.mkdir(parents=True, exist_ok=True)
@@ -100,8 +102,18 @@ async def _run(args: argparse.Namespace) -> None:
             path = write_ftlab(series, unique_path(target), args.tz)
             end = series.end_time.tz_convert(args.tz)
             print(f"{address}: {len(series)} Stundenwerte bis {end:%d.%m.%Y %H:%M} → {path}")
-            for note in series.notes:
-                print(f"Hinweis: {note}", file=sys.stderr)
+            parts = split_history(series, status,
+                                  find_reads(path.parent, status.serial, exclude=path), args.tz)
+            if len(parts) > 1:
+                print(f"{address}: Neustart erkannt, Uhrzeiten aus früheren Auslesungen im "
+                      f"Ordner {path.parent}:")
+                for part in parts:
+                    first = part.start_time.tz_convert(args.tz)
+                    last = part.end_time.tz_convert(args.tz)
+                    print(f"  {len(part)} Werte, {first:%d.%m.%Y %H:%M} bis {last:%d.%m.%Y %H:%M}")
+            for part in parts:
+                for note in part.notes:
+                    print(f"Hinweis: {note}", file=sys.stderr)
         elif action == "beep":
             await beep(backend, address)
             print(f"{address}: gepiept")

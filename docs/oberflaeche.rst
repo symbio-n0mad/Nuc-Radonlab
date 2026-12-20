@@ -72,6 +72,9 @@ Der Verlauf mit der Maus
 * **Mausrad:** zoomen. **Linke Taste ziehen:** verschieben. **Rechte Taste ziehen:** Achsen
   einzeln strecken.
 * Die y-Achse passt sich beim Verschieben an den sichtbaren Ausschnitt an.
+* Unter der Zeitachse stehen das sichtbare Datum (oder der Datumsbereich) und das Format der
+  Uhrzeit, etwa „So 20.12.2026 · Uhrzeit hh:mm“. Weit hineingezoomt zeigen die Ticks sonst nur
+  Uhrzeiten ohne Datum.
 * Das **Fadenkreuz** zeigt unten in der Statusleiste Wochentag, Datum, Uhrzeit und den Wert jeder
   Reihe an dieser Stelle.
 * **Alles zeigen** (Strg+0) stellt den ganzen Verlauf wieder her.

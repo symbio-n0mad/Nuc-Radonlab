@@ -94,9 +94,26 @@ die Laufzeit des Geräts. Der letzte Stundenwert endet bei „Auslesezeit minus 
 der Laufzeit“. Das ist der Zeitanker (Art „Ende“).
 
 **Nach einem Neustart** zählt die Laufzeit wieder ab null, die alten Stundenwerte bleiben aber im
-Gerät, und neue kommen dahinter. Wie lange das Gerät aus war, weiß niemand. Die Uhrzeiten der
-älteren Werte liegen dann um diese Pause zu spät; radonlab weist darauf hin. Wer genaue Uhrzeiten
-braucht, lädt die Historie, **bevor** das Gerät vom Strom kommt.
+Gerät, und neue kommen dahinter. Wie lange das Gerät aus war, weiß das Gerät nicht. radonlab sucht
+darum im Aufzeichnungsordner nach einer früheren Auslesung desselben Geräts von vor dem Neustart,
+deren Werte den Anfang der alten Werte bilden. Aus ihr stammen die Uhrzeiten der alten Werte;
+Werte, die danach bis zum Ausschalten dazukamen, folgen im selben Stundentakt. Die Historie
+erscheint dann als eine Reihe je Betriebsabschnitt („… bis 20.12. 00:51“, „… seit Neustart“),
+denn zwischen den Abschnitten verschiebt sich der Takt um die Pause. Gab es mehrere Neustarts,
+geht das über ältere Auslesungen genauso weiter. Fehlt eine passende Auslesung, liegen die
+Uhrzeiten der älteren Werte um die Pause zu spät, und radonlab weist darauf hin. Wer sicher gehen
+will, lädt die Historie, **bevor** das Gerät vom Strom kommt. Die gespeicherte Datei enthält
+immer die ganze Historie wie gelesen; ``radonlab device history`` sucht die früheren Auslesungen im
+Zielordner und nennt die Abschnitte. Details: :mod:`radonlab.device.reads`.
+
+Wer eine Messung **zu einer beliebigen Uhrzeit beendet** und diese als Ende einträgt, liegt bis zu
+einer Stunde daneben. Im Zeitanker-Dialog stellt „Messung beendet um“ das richtig (siehe
+:doc:`zeitachse`).
+
+**Nach dem Löschen der Daten** (Handy-App) läuft die Laufzeit weiter, und das Gerät speichert
+weiter im Stundentakt seit dem Einschalten. Die Uhrzeiten stimmen; die Historie hat nur weniger
+Werte, als die Laufzeit erwarten ließe. Wer eine neue Messung mit eigenem Takt beginnen will,
+startet das Gerät neu (Strom ab und wieder an) und löscht danach die Daten.
 
 Das Laden dauert 0,05 bis 0,1 s je Stundenwert: 5 Monate (rund 3650 Werte) brauchen 3 bis 6
 Minuten, ein Jahr 7 bis 15 Minuten. Danach liest radonlab den Status noch einmal. Hat während des
@@ -206,8 +223,16 @@ Gerät, auch ein anderes RD200, kann anders kalibriert sein oder eine andere Fir
        höher.
    * - Piepen
      - nur bei Befehlen
-     - Verbinden und Status lesen piepen nicht, ebenso das Laden der Historie und die
-       Live-Aufzeichnung. Es piepen der Piep-Befehl und Einstellungen.
+     - Mit radonlab piepen Verbinden und Status lesen nicht, ebenso das Laden der Historie und
+       die Live-Aufzeichnung. Es piepen der Piep-Befehl und Einstellungen. Mit der Handy-App
+       (Android, 20.12.2026): Verbinden piept, Historie abrufen nicht, Daten löschen piept. Am
+       18.12. piepte die App beim Verbinden nicht; warum, ist offen.
+   * - Daten löschen (Handy-App)
+     - Historie leer, Laufzeit und Stundentakt bleiben
+     - Am 19.12.2026 um 22:20 gelöscht: Werte um 22:50, 23:50 und 0:50 Uhr, also im Takt seit dem
+       Einschalten, nicht seit dem Löschen. Der erste Wert ist das Mittel der vollen Stunde und
+       enthält noch Impulse von vor dem Löschen. Die Historie hat danach weniger Werte, als die
+       Laufzeit erwarten ließe; radonlab weist darauf hin, der Anker stimmt aber.
    * - Sättigung
      - 3696 Bq/m³
      - Höchster Wert in den eigenen Messungen (:mod:`radonlab.analysis.saturation`).

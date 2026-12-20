@@ -47,6 +47,7 @@ from radonlab.analysis.saturation import mark_saturation
 from radonlab.core.errors import RadonlabError
 from radonlab.core.i18n import tr
 from radonlab.core.units import BQ_M3, PCI_L, convert
+from radonlab.device.reads import find_reads
 from radonlab.gui import texts  # noqa: F401 - registriert die Texte der Oberfläche
 from radonlab.gui import theme as themes
 from radonlab.gui.analysis_tabs import (
@@ -622,13 +623,32 @@ class MainWindow(QMainWindow):
 
     # Reihen bearbeiten
     def edit_anchor(self, key: int) -> None:
-        dialog = AnchorDialog(self.workspace.get(key), self.settings.tz,
-                              self.settings.language, self)
+        entry = self.workspace.get(key)
+        dialog = AnchorDialog(entry, self.settings.tz, self.settings.language, self,
+                              power_ons=self._power_ons(entry.series))
         if dialog.exec() == QDialog.DialogCode.Accepted:
             anchor, stamp_at = dialog.result_anchor()
             self.workspace.set_anchor(key, anchor, stamp_at)
             self.plot_view.refresh()
             self.plot_view.fit()
+
+    def _power_ons(self, series) -> list[tuple[pd.Timestamp, str]]:
+        """Bekannte Einschaltzeitpunkte des Geräts einer Reihe, für den Zeitanker-Dialog."""
+        lang = self.settings.language
+        found = []
+        meta = series.metadata
+        if "read_at" in meta and "uptime_minutes" in meta:
+            try:
+                start = (pd.Timestamp(meta["read_at"])
+                         - pd.Timedelta(minutes=int(meta["uptime_minutes"])))
+                found.append((start, tr("anchor_power_series", lang)))
+            except (TypeError, ValueError):
+                pass
+        if serial := str(meta.get("serial", "")):
+            for read in find_reads(self.device_panel.log_dir(), serial):
+                when = read.read_at.tz_convert(self.settings.tz).strftime("%d.%m.%Y %H:%M")
+                found.append((read.started_at, tr("anchor_power_read", lang, when=when)))
+        return found
 
     def edit_style(self, key: int) -> None:
         dialog = StyleDialog(self.workspace.get(key), self.theme, self.settings.language, self)

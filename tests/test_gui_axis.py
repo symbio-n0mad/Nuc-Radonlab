@@ -49,3 +49,32 @@ def test_month_ticks_respect_daylight_saving(qapp):
             assert (moment.hour, moment.minute, moment.day) == (0, 0, 1), (spacing, moment)
     month_level = [ticks for spacing, ticks in levels if spacing < 3e7][0]
     assert "Dez" in axis.tickStrings(month_level, 1, [s for s, _ in levels if s < 3e7][0])
+
+
+def test_axis_caption_names_date_and_clock_format():
+    from radonlab.gui.time_axis import axis_caption
+
+    berlin = ZoneInfo("Europe/Berlin")
+    day = datetime(2026, 12, 20, 12, 5, tzinfo=berlin)
+    later = datetime(2026, 12, 20, 12, 50, tzinfo=berlin)
+    assert axis_caption(day, later, ["%a %d", "%H:%M"]) == "So 20.12.2026 · Uhrzeit hh:mm"
+    assert axis_caption(day, later, ["%H:%M:%S"], "en") == "Sun 20 Dec 2026 · time hh:mm:ss"
+    assert axis_caption(day, datetime(2026, 12, 23, tzinfo=berlin),
+                        ["%a %d", "%H:%M"]) == "20.–23.12.2026 · Uhrzeit hh:mm"
+    assert axis_caption(datetime(2026, 11, 28, tzinfo=berlin), day,
+                        ["%b", "%d"]) == "28.11.–20.12.2026"
+    assert axis_caption(datetime(2025, 12, 28, tzinfo=berlin), day,
+                        ["%b", "%d"], "en") == "28 Dec 2025 – 20 Dec 2026"
+
+
+def test_zoomed_axis_shows_the_date_below(qapp):
+    from PySide6.QtGui import QFont, QFontMetrics
+
+    from radonlab.gui.time_axis import TimeAxis
+
+    axis = TimeAxis("Europe/Berlin", caption=True)
+    axis.fontMetrics = QFontMetrics(QFont())
+    start = datetime(2026, 12, 20, 12, 0, tzinfo=ZoneInfo("Europe/Berlin")).timestamp()
+    axis.tickValues(start, start + 40 * 60, 800)
+    assert axis.caption_text == "So 20.12.2026 · Uhrzeit hh:mm"
+    assert TimeAxis("Europe/Berlin").caption_text == ""

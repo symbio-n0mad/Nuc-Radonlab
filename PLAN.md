@@ -643,6 +643,22 @@ BlueZ 5.82, `radoneye` 3.0.0, `bleak` 2.0.0):
   dort Qt-Objekte geschlossener Fenster ab. Jetzt nur im Hauptthread (pyqtgraph
   `GarbageCollector` in der Oberfläche, Fixture in `tests/conftest.py`); vier volle Testläufe ohne
   Hänger.
+- 19./20.12., Daten löschen (Handy-App, 19.12. 22:20): Laufzeit läuft weiter (2271 min um 0:41),
+  der Stundentakt auch. Werte um 22:50, 23:50, 0:50 Uhr; der dritte kam zwischen Laufzeit 2279 und
+  2280 min (0:49:58 zwei Werte, 0:51:17 drei). Die Uhrzeiten von radonlab stimmten also, nur der
+  Hinweis „2 Werte, die Laufzeit ließe 37 erwarten. Zeitanker prüfen.“ war irreführend; er nennt
+  jetzt das Löschen als übliche Ursache. Projekte: `~/Code/teststuff/two-points.rdeproj`,
+  `wrong-runtime-anchor.rdeproj`.
+- 20.12., danach nachts ohne Strom: um 10:39 Laufzeit 12 min, Historie mit den 3 alten Werten.
+  radonlab legte sie wie dokumentiert ans Ende 10:27 statt 0:50 Uhr (`two-points_1day-later.rdeproj`).
+  Die alte Auslesung (`~/radonlab/live/SN0489_2026-12-20_0051.txt`) hat die richtigen Zeiten;
+  seit dem 20.12. nutzt radonlab solche Auslesungen (`radonlab.device.reads`): eine Reihe je
+  Betriebsabschnitt, hier 22:51 bis 0:51 Uhr. Dazu im Zeitanker-Dialog „Messung beendet um“, das
+  Ende auf die letzte volle Stunde seit dem Einschalten setzt.
+- 20.12., Neustart laut Nutzer um 11:56, Laufzeit sagt 12:00:16 (`11-56start_am20.12.rdeproj`,
+  1 Wert um 13:00). 4 min Unterschied, Ursache offen (Anlaufzeit des Geräts?).
+- 20.12., Piepen mit der Handy-App (Android): Verbinden piept, Historie abrufen nicht, Daten
+  löschen piept. Widerspricht der Beobachtung vom 18.12. (App piepte beim Verbinden nicht).
 - Offen: mehrere Geräte (nur eines vorhanden), kürzeres Verbindungsintervall ausprobieren.
 
 Sonstige Risiken: Ausgesparte Achsenbereiche in pyqtgraph sind Eigenbau (E3). Für Windows bin

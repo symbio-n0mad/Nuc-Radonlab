@@ -151,6 +151,9 @@ Geräte
 .. automodule:: radonlab.device.service
    :members:
 
+.. automodule:: radonlab.device.reads
+   :members:
+
 .. automodule:: radonlab.device.logger
    :members:
 

@@ -22,8 +22,16 @@ dann einen Hinweis, die Historie besser noch einmal zu laden.
 Ein Neustart setzt nur die Laufzeit zurück, nicht die Historie: Das Gerät hängt neue Werte an die
 alten an (am RD200 geprüft, Firmware V1.2.4). Hat die Historie deutlich mehr als
 :math:`\lfloor u/60 \rfloor` Werte, gilt der Anker nur für die Werte seit dem Neustart. Die älteren
-liegen um die unbekannte Pause früher als angezeigt. Die Reihe bekommt dann einen Hinweis, ebenso
-wenn Werte fehlen (Toleranz: zwei Werte).
+liegen um die unbekannte Pause früher als angezeigt. Die Reihe bekommt dann einen Hinweis. Liegt
+eine frühere Auslesung von vor dem Neustart vor, stellt :func:`split_history` ihre Uhrzeiten
+wieder her (:mod:`radonlab.device.reads`).
+
+Löschen der Daten (Handy-App) leert nur die Historie. Die Laufzeit läuft weiter, und das Gerät
+speichert weiter im Stundentakt seit dem Einschalten (am RD200 geprüft, 19.12.2026: gelöscht um
+22:20, Werte um 22:50, 23:50 und 0:50 Uhr, der dritte kam bei Laufzeit 2280 min). Der Anker stimmt
+dann; die Historie hat nur weniger Werte, als die Laufzeit erwarten ließe. Der erste Wert nach dem
+Löschen ist das Mittel der vollen Stunde davor, enthält also noch Impulse von vor dem Löschen.
+Auch das steht als Hinweis bei der Reihe (Toleranz für beide Hinweise: zwei Werte).
 
 Speichern
 ---------
@@ -43,6 +51,7 @@ import pandas as pd
 from radonlab.core.errors import EmptyMeasurementError
 from radonlab.core.series import DEFAULT_TZ, Series, TimeAnchor
 from radonlab.device.base import Backend, DeviceStatus, RadonUnit
+from radonlab.device.reads import EarlierRead, split_after_restart
 
 HISTORY_STEP_S = 3600.0
 #: So viele Werte darf die Historie von der Laufzeit abweichen, ohne Hinweis.
@@ -62,7 +71,10 @@ def history_anchor(count: int, status: DeviceStatus) -> tuple[TimeAnchor, str | 
                 "Zeitanker prüfen.")
     elif expected - count > TOLERANCE:
         note = (f"Die Historie hat {count} Werte, die Laufzeit von {status.uptime_minutes} min "
-                f"ließe {expected} erwarten. Zeitanker prüfen.")
+                f"ließe {expected} erwarten. So ist es nach dem Löschen der Daten: Das Gerät "
+                "zählt die Laufzeit weiter und speichert im alten Stundentakt, die Uhrzeiten "
+                "stimmen dann. Der erste Wert danach mittelt noch über die Stunde vor dem "
+                "Löschen. Wurde nichts gelöscht, Zeitanker prüfen.")
     return TimeAnchor("end", end), note
 
 
@@ -99,6 +111,17 @@ def history_series(history: dict, status: DeviceStatus, address: str = "",
     if note:
         series.notes.append(note)
     return series
+
+
+def split_history(series: Series, status: DeviceStatus, reads: list[EarlierRead],
+                  tz: str = DEFAULT_TZ) -> list[Series]:
+    """Teilt eine Historie nach einem Neustart mit früheren Auslesungen in Abschnitte.
+
+    Siehe :mod:`radonlab.device.reads`. Ohne passende Auslesung bleibt es bei einer Reihe.
+    """
+    _, note = history_anchor(len(series), status)
+    return split_after_restart(series, status.read_at, status.uptime_minutes, reads,
+                               (note,) if note else (), tz)
 
 
 async def read_status(backend: Backend, address: str) -> DeviceStatus:
